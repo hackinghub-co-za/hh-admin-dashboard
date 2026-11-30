@@ -256,6 +256,9 @@ CREATE OR REPLACE FUNCTION public.start_reserved_membership(p_reservation_id BIG
 RETURNS TABLE (email TEXT, full_name TEXT, expected_total NUMERIC)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
+-- The output columns above are also variables, so a bare "email" in the
+-- queries below would be ambiguous with the table's column. Prefer the column.
+#variable_conflict use_column
 DECLARE
   r public.intake_reservations%ROWTYPE;
   v_email TEXT;
