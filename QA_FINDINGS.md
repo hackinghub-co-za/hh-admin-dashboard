@@ -48,9 +48,42 @@ Started 2026-09-11.
 - [x] RLS/permission-scope audit across `067_permission_scopes.sql` (does every widened table/RPC actually match the intended role matrix?)
 - [x] Referral program (Refer a Friend, reward status transitions)
 
+### Added since 2026-10-08
+- [x] Intakes & Deposits waiting list (`116_intake_reservations.sql`, `IntakeWaitingList.jsx`, Start membership)
+- [x] HH Year-End Awards (`119_year_end_awards.sql`, Competitions tab ballot, admin results)
+- [ ] Career Services (`117_career_services.sql`)
+- [ ] Job placement email (`118_job_placement_email.sql`, `job-placement-email`)
+- [ ] Paid consultations (`113_consultations.sql`, `consultation-checkout`, payfast-webhook CONSULT- branch)
+- [ ] CV / LinkedIn review intake (`110_cv_review_requests.sql`, `cv-review-intake`, `linkedin-review-intake`)
+- [ ] Sales pipeline lead intake + role quiz leads (`106`, `113_role_quiz_leads.sql`)
+- [ ] Inactive member removal sweep (`111_inactive_member_removal.sql`, `inactive-members-sweep`)
+
 ## Findings log
 
 _(newest first)_
+
+### 2026-11-30
+
+Every original checklist box was already ticked and about 70 commits had shipped since the last pass, so this pass added a "since 2026-10-08" checklist and claimed its two most load-bearing items: the Intakes & Deposits waiting list (money + portal access) and the Year-End Awards (voting is live now). It started from a live bug: "Start membership" failed for a real member.
+
+#### [Intakes & Deposits] "Start membership" always failed with `column reference "email" is ambiguous`
+- **Severity**: High (the button could never succeed)
+- **Where**: `supabase/116_intake_reservations.sql` - `start_reserved_membership()`
+- **What's wrong**: the function `RETURNS TABLE (email, ...)`, and plpgsql treats those output columns as variables, so the bare `email` in its `member_profiles` UPDATE and its payment subqueries was ambiguous. It failed on the first use, so nothing was half-written.
+- **Status**: Fixed and applied live (commit `713fcc0`) with `#variable_conflict use_column`, matching its siblings `get_current_intake()` and `get_intake_schedule()`. Verified by the founder starting a real member's membership afterwards (access, start date, expected total, Joined and welcome email all landed).
+- **Sweep for the same class**: scanned all 152 live plpgsql functions in `public` for OUT/TABLE columns, unprefixed parameters and DECLAREd variables that share a name with a column used unqualified. Every other hit was a column alias, an INSERT column list, an ON CONFLICT SET target or a record variable, none of which plpgsql resolves as a variable. No other instance.
+
+#### [Intakes & Deposits / Payments] Recording an R300 deposit with "Record EFT" opened the portal and sent the welcome email before the intake started
+- **Severity**: Medium
+- **Where**: `src/views/Admin/AdminDashboard.jsx` - `handleRecordEftPayment`; `src/components/RecordEftPaymentModal.jsx`
+- **What's wrong**: every EFT recorded through the modal called `grant_member_portal_access()` and `welcome-email`. A waiting-list deposit is an EFT too (`get_unlinked_deposits()` reads R300 rows from `eft_payments`), so recording one gave the person portal access weeks before their intake, sent the welcome email early (so "Start membership" later skipped it as already sent), and, because they now had a `member_profiles` row, hid the deposit from the Unlinked deposits list (the 2026-11-27 rule treats R300 from any member as a monthly fee). The five deposits on the live waiting list today were recorded without access, so no real member was affected yet.
+- **Status**: Fixed. The modal has a "This is a waiting-list deposit" checkbox, ticked automatically for an R300 payment from an email that isn't a member yet (the admin can untick it). A deposit is saved as a normal EFT but skips the access grant and the welcome email; both come from "Start membership".
+- **npm run build / lint / test**: build passes; lint held at baseline (41 problems before and after); 423/423 tests pass.
+
+#### Checked and clean
+- **Waiting list counts**: `_intake_taken()` counts each person once, moves a deposit for a later intake out of the window it was paid in, and never double-counts someone who both reserved and paid. `start_reserved_membership()`'s expected total (plan total + everything paid up to the deposit day) leaves a member owing exactly the plan total, confirmed on live data (R30,300 expected, R30,000 owed after the R300 deposit).
+- **Year-End Awards**: every rule in the file header is enforced server-side: members only, staff excluded, no self-votes, Left members can't be nominated, one vote per category (unique key + upsert), changes only inside the SAST voting window and before results are published, mentor votes limited to the four mentors, votes readable only by admins, winners only after `results_published`. Minor and not fixed: the Interviews data award counts `interviews_had` for all time, not just this year.
+
 
 ### 2026-10-08
 

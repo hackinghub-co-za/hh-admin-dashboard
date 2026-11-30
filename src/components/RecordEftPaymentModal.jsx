@@ -18,6 +18,14 @@ export default function RecordEftPaymentModal({ members = [], onSave, onClose })
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState(null);
   const [memberQuery, setMemberQuery] = useState('');
+  // null = not touched yet: follow the guess below. An R300 EFT from someone
+  // who isn't a member yet is almost always a waiting-list deposit, and a
+  // deposit must not open the portal or send the welcome email before their
+  // intake starts (that happens on the Intakes page's "Start membership").
+  const [depositChoice, setDepositChoice] = useState(null);
+  const isExistingMember = members.some((m) => (m.email || '').toLowerCase() === form.email.trim().toLowerCase());
+  const looksLikeDeposit = Number(form.amount) === 300 && form.email.trim() !== '' && !isExistingMember;
+  const isDeposit = depositChoice ?? looksLikeDeposit;
 
   const update = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
@@ -34,7 +42,7 @@ export default function RecordEftPaymentModal({ members = [], onSave, onClose })
       setError('Member name, email, amount, and date are required.');
       return;
     }
-    onSave(form);
+    onSave({ ...form, isDeposit });
     onClose();
   };
 
@@ -173,6 +181,16 @@ export default function RecordEftPaymentModal({ members = [], onSave, onClose })
             </label>
             <input type="text" className="form-input" placeholder="Optional" value={form.notes} onChange={update('notes')} />
           </div>
+
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.85rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={isDeposit} onChange={(e) => setDepositChoice(e.target.checked)} style={{ marginTop: '3px' }} />
+            <span>
+              This is a waiting-list deposit
+              <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                Saves the payment only. No portal access or welcome email until you press Start membership on the Intakes page.
+              </span>
+            </span>
+          </label>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '16px', marginTop: '4px' }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>

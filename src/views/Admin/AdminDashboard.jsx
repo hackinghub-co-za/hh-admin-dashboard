@@ -2509,6 +2509,9 @@ Pick new people to present next Sunday`;
     try {
       const saved = await insertEftPayment(basePayment);
       setPayments((prev) => [saved, ...prev]);
+      // A waiting-list deposit is only money in: access and the welcome email
+      // come later, from "Start membership" on the Intakes page.
+      if (form.isDeposit) return;
       // Grants/reactivates portal access for whoever this payment is for -
       // previously this required a separate manual step (or was missed
       // entirely). The payment itself is already saved at this point, so a
