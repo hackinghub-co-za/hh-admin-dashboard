@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Landmark, Plus, Trash2, Pencil } from 'lucide-react';
+import { fetchUpcomingEftPayments, saveEftPaymentPlan, removeEftPaymentPlan } from '../lib/eftPlansData';
+
+const rand = (n) => `R ${Number(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const today = () => new Date().toISOString().split('T')[0];
+const ordinal = (d) => {
+  const s = ['th', 'st', 'nd', 'rd'];
+  const v = d % 100;
+  return d + (s[(v - 20) % 10] || s[v] || s[0]);
+};
+const daysFromToday = (iso) => {
+  const t = new Date(today());
+  return Math.round((new Date(iso) - t) / 86400000);
+};
+
+const emptyForm = { email: '', paymentDay: '1', monthlyAmount: '', startsOn: today(), notes: '' };
+
+/**
+ * Members paying by EFT on a fixed day each month: who's due next, how much,
+ * how many payments are left, and who has missed their last due date.
+ * Plans are set here; payments themselves are still recorded with Record EFT.
+ */
+export default function UpcomingEftPayments({ members = [], isMockSession = false }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(!isMockSession);
+  const [form, setForm] = useState(null);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    if (isMockSession) return;
+    try {
+      setRows(await fetchUpcomingEftPayments());
+      setError(null);
+    } catch (err) {
+      setError(err.message || 'Could not load EFT payment plans.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isMockSession]);
+
+  useEffect(() => {
+    if (isMockSession) return undefined;
+    let alive = true;
+    fetchUpcomingEftPayments()
+      .then((data) => { if (alive) { setRows(data); setError(null); } })
+      .catch((err) => { if (alive) setError(err.message || 'Could not load EFT payment plans.'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [isMockSession]);
+
+  const openNew = () => { setForm(emptyForm); setMemberQuery(''); };
+  const openEdit = (r) => {
+    setForm({ email: r.email, paymentDay: String(r.paymentDay), monthlyAmount: String(r.monthlyAmount), startsOn: r.startsOn, notes: r.notes });
+    setMemberQuery(`${r.name} (${r.email})`);
+  };
+
+  const onMemberQuery = (e) => {
+    const value = e.target.value;
+    setMemberQuery(value);
+    const picked = members.find((m) => `${m.member} (${m.email})` === value);
+    setForm((f) => ({ ...f, email: picked ? picked.email : value.trim() }));
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const day = Number(form.paymentDay);
+    if (!form.email || !day || day < 1 || day > 31 || !(Number(form.monthlyAmount) > 0)) {
+      setError('Pick a member, a day from 1 to 31 and a monthly amount.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveEftPaymentPlan(form);
+      setForm(null);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Could not save the plan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (r) => {
+    if (!window.confirm(`Remove ${r.name}'s EFT payment plan? Their payments and balance stay as they are.`)) return;
+    try {
+      await removeEftPaymentPlan(r.email);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Could not remove the plan.');
+    }
+  };
+
+  const overdueCount = rows.filter((r) => r.overdue).length;
+  const dueIn30 = rows.filter((r) => daysFromToday(r.nextDue) <= 30).reduce((s, r) => s + (r.amountDue || 0), 0);
+  const cell = { padding: '12px 8px', verticalAlign: 'top' };
+  const label = { display: 'block', fontSize: '0.8rem', marginBottom: '4px', color: 'var(--text-secondary)' };
+
+  return (
+    <div className="glass-card" style={{ marginBottom: '32px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Landmark size={20} color="var(--accent-cyan)" />
+          <h3 style={{ margin: 0 }}>Upcoming EFT Payments</h3>
+          {overdueCount > 0 && <span className="badge badge-danger">{overdueCount} overdue</span>}
+        </div>
+        <button type="button" className="btn btn-secondary" onClick={openNew} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Plus size={14} /> Add EFT plan
+        </button>
+      </div>
+      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 16px' }}>
+        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual.
+        {rows.length > 0 && <> Expected in the next 30 days: <strong style={{ color: 'var(--text-primary)' }}>{rand(dueIn30)}</strong>.</>}
+      </p>
+
+      {error && (
+        <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.1)', border: '1px solid rgba(var(--danger-rgb), 0.2)', color: 'var(--danger)', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {form && (
+        <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', padding: '16px', marginBottom: '16px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)' }}>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label style={label} htmlFor="eftplan-member">Member</label>
+            <input id="eftplan-member" className="form-input" list="eftplan-members" placeholder="Search by name or email" value={memberQuery} onChange={onMemberQuery} />
+            <datalist id="eftplan-members">
+              {members.map((m) => <option key={m.email} value={`${m.member} (${m.email})`} />)}
+            </datalist>
+          </div>
+          <div>
+            <label style={label} htmlFor="eftplan-day">Pays on day</label>
+            <input id="eftplan-day" type="number" min="1" max="31" className="form-input" value={form.paymentDay} onChange={(e) => setForm({ ...form, paymentDay: e.target.value })} />
+          </div>
+          <div>
+            <label style={label} htmlFor="eftplan-amount">Monthly amount (R)</label>
+            <input id="eftplan-amount" type="number" min="0" step="0.01" className="form-input" value={form.monthlyAmount} onChange={(e) => setForm({ ...form, monthlyAmount: e.target.value })} />
+          </div>
+          <div>
+            <label style={label} htmlFor="eftplan-start">First payment due</label>
+            <input id="eftplan-start" type="date" className="form-input" value={form.startsOn} onChange={(e) => setForm({ ...form, startsOn: e.target.value })} />
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label style={label} htmlFor="eftplan-notes">Notes</label>
+            <input id="eftplan-notes" className="form-input" placeholder="Optional" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          </div>
+          <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+            Paying off a package? Set their Expected Total on the Members tab so the plan knows when it ends.
+          </p>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save plan'}</button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Loading…</p>
+      ) : rows.length === 0 ? (
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No EFT payment plans yet.</p>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+                <th style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>Member</th>
+                <th style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>Next due</th>
+                <th style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>Amount</th>
+                <th style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>Balance</th>
+                <th style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>Last paid</th>
+                <th style={{ padding: '10px 8px' }} aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const days = daysFromToday(r.nextDue);
+                return (
+                  <tr key={r.email} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
+                    <td style={cell}>
+                      <div style={{ fontWeight: 600 }}>{r.name}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{r.email}</div>
+                      {r.notes && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>{r.notes}</div>}
+                    </td>
+                    <td style={cell}>
+                      {r.overdue && (
+                        <div><span className="badge badge-danger" style={{ fontSize: '0.65rem' }}>Missed {r.missedDue}</span></div>
+                      )}
+                      <div style={{ fontWeight: 600, color: 'var(--accent-cyan)', marginTop: r.overdue ? '4px' : 0 }}>{r.nextDue}</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        {days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`} · the {ordinal(r.paymentDay)} monthly
+                      </div>
+                    </td>
+                    <td style={{ ...cell, fontWeight: 700 }}>{rand(r.amountDue)}</td>
+                    <td style={cell}>
+                      {r.expectedTotal !== null ? (
+                        <>
+                          <div>{rand(r.moneyOwed)} of {rand(r.expectedTotal)}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{r.paymentsLeft} payment{r.paymentsLeft === 1 ? '' : 's'} left</div>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ongoing monthly</span>
+                      )}
+                    </td>
+                    <td style={cell}>{r.lastPaidOn || '—'}</td>
+                    <td style={{ ...cell, whiteSpace: 'nowrap', textAlign: 'right' }}>
+                      <button type="button" className="btn btn-secondary" title="Edit plan" aria-label={`Edit ${r.name}'s plan`} onClick={() => openEdit(r)} style={{ padding: '6px 8px', marginRight: '6px' }}><Pencil size={14} /></button>
+                      <button type="button" className="btn btn-secondary" title="Remove plan" aria-label={`Remove ${r.name}'s plan`} onClick={() => remove(r)} style={{ padding: '6px 8px' }}><Trash2 size={14} /></button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

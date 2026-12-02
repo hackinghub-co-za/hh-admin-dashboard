@@ -84,6 +84,7 @@ import { fetchPayfastPayments } from '../../lib/payfastPaymentsData';
 import { fetchTeamMembers, setMemberRole } from '../../lib/teamData';
 import { fetchOrgChartMembers, addOrgChartMember, updateOrgChartMember, archiveOrgChartMember, fetchOrgChartDocuments } from '../../lib/orgChartData';
 import StaffDocumentsModal from '../../components/StaffDocumentsModal';
+import UpcomingEftPayments from '../../components/UpcomingEftPayments';
 import AddOrgChartMemberModal from '../../components/AddOrgChartMemberModal';
 import {
   Calendar,
@@ -8341,6 +8342,8 @@ Pick new people to present next Sunday`;
               </table>
             </div>
           </div>
+
+          <UpcomingEftPayments members={memberRoster} isMockSession={isMockSession} />
 
           {/* Revenue Distribution & Net Profit Analytics */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>

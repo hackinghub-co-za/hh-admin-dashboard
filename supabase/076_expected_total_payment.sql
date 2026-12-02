@@ -144,3 +144,122 @@ END;
 $$;
 GRANT EXECUTE ON FUNCTION public.set_member_expected_total_payment(TEXT, NUMERIC) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.set_member_expected_total_payment(TEXT, NUMERIC) FROM PUBLIC, anon;
+
+-- =========================================================================
+-- EFT PAYMENT PLANS (2026-12-02)
+-- =========================================================================
+-- PayFast renewals predict themselves (30 days after the last payment), but
+-- members who pay by EFT on a fixed day of the month were invisible until
+-- the money landed. An EFT payment plan is that agreement: pay R<monthly>
+-- on day <payment_day> of each month, from <starts_on>. When the member
+-- has an expected total, the plan ends by itself once money_owed hits 0
+-- and the last payment is capped at what's left; without one it's an
+-- open-ended monthly fee. Admin only; shown on the Finances tab.
+CREATE TABLE IF NOT EXISTS public.eft_payment_plans (
+  email TEXT PRIMARY KEY,
+  payment_day INTEGER NOT NULL CHECK (payment_day BETWEEN 1 AND 31),
+  monthly_amount NUMERIC NOT NULL CHECK (monthly_amount > 0),
+  starts_on DATE NOT NULL DEFAULT (now() AT TIME ZONE 'Africa/Johannesburg')::date,
+  notes TEXT,
+  created_by TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
+);
+ALTER TABLE public.eft_payment_plans ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins manage eft payment plans" ON public.eft_payment_plans;
+CREATE POLICY "admins manage eft payment plans" ON public.eft_payment_plans
+  FOR ALL USING (public.is_admin(auth.uid())) WITH CHECK (public.is_admin(auth.uid()));
+
+-- The day a plan falls due in p_month's month: day 31 in a 30-day month
+-- (or 29-31 in February) means its last day.
+CREATE OR REPLACE FUNCTION public._eft_due_in_month(p_month DATE, p_day INTEGER)
+RETURNS DATE LANGUAGE sql IMMUTABLE AS $$
+  SELECT make_date(extract(year FROM p_month)::int, extract(month FROM p_month)::int,
+                   LEAST(p_day, extract(day FROM (date_trunc('month', p_month) + interval '1 month - 1 day'))::int));
+$$;
+
+-- Admin: create or change a plan, or remove it with p_payment_day NULL.
+CREATE OR REPLACE FUNCTION public.set_eft_payment_plan(p_email TEXT, p_payment_day INTEGER, p_monthly_amount NUMERIC,
+                                                       p_starts_on DATE DEFAULT NULL, p_notes TEXT DEFAULT NULL)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(btrim(p_email));
+BEGIN
+  IF auth.role() = 'authenticated' AND NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Only admins can set EFT payment plans.';
+  END IF;
+  IF p_payment_day IS NULL THEN
+    DELETE FROM public.eft_payment_plans WHERE email = v_email;
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.member_profiles m WHERE m.email = v_email) THEN
+    RAISE EXCEPTION 'No member profile for %', v_email;
+  END IF;
+  INSERT INTO public.eft_payment_plans (email, payment_day, monthly_amount, starts_on, notes, created_by)
+  VALUES (v_email, p_payment_day, p_monthly_amount,
+          COALESCE(p_starts_on, (now() AT TIME ZONE 'Africa/Johannesburg')::date),
+          NULLIF(btrim(COALESCE(p_notes, '')), ''), lower(auth.jwt() ->> 'email'))
+  ON CONFLICT (email) DO UPDATE SET
+    payment_day = EXCLUDED.payment_day, monthly_amount = EXCLUDED.monthly_amount,
+    starts_on = EXCLUDED.starts_on, notes = EXCLUDED.notes, updated_at = timezone('utc'::text, now());
+END;
+$$;
+GRANT EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) FROM PUBLIC, anon;
+
+-- Admin: every live plan with its next due date and amount, overdue ones
+-- first. A plan is overdue when its most recent due date (on or after
+-- starts_on) has passed with no completed payment, EFT or PayFast, from 5
+-- days before it onwards. Plans for members who have left, or who have
+-- paid their expected total in full, aren't listed.
+CREATE OR REPLACE FUNCTION public.get_upcoming_eft_payments()
+RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
+               expected_total NUMERIC, money_owed NUMERIC, amount_due NUMERIC, payments_left INTEGER,
+               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
+BEGIN
+  IF NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Not allowed';
+  END IF;
+  RETURN QUERY
+  WITH base AS (
+    SELECT pl.email AS em, COALESCE(NULLIF(btrim(m.full_name), ''), pl.email) AS nm,
+           pl.payment_day AS pday, pl.monthly_amount AS amt, pl.starts_on AS since, pl.notes AS nt,
+           m.expected_total_payment AS total, COALESCE(m.money_owed, 0) AS owed,
+           public._eft_due_in_month(v_today, pl.payment_day) AS due_this,
+           (SELECT max(x.d) FROM (
+              SELECT (e.date AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.eft_payments e
+              WHERE lower(e.email) = pl.email AND e.status = 'COMPLETE'
+              UNION ALL
+              SELECT (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date FROM public.payfast_transactions p
+              WHERE lower(p.email) = pl.email AND p.payment_status = 'COMPLETE') x) AS paid
+    FROM public.eft_payment_plans pl
+    JOIN public.member_profiles m ON m.email = pl.email
+    WHERE m.status <> 'Left'
+  ),
+  dated AS (
+    SELECT b.*,
+           CASE WHEN v_today <= b.due_this THEN b.due_this
+                ELSE public._eft_due_in_month((v_today + interval '1 month')::date, b.pday) END AS nxt,
+           CASE WHEN v_today <= b.due_this THEN public._eft_due_in_month((v_today - interval '1 month')::date, b.pday)
+                ELSE b.due_this END AS prv
+    FROM base b
+  ),
+  flagged AS (
+    SELECT d.*, (d.prv >= d.since AND (d.paid IS NULL OR d.paid < d.prv - 5)) AS late FROM dated d
+  )
+  SELECT f.em, f.nm, f.pday, f.amt, f.since, f.total, f.owed,
+         CASE WHEN f.total IS NOT NULL THEN LEAST(f.amt, f.owed) ELSE f.amt END,
+         CASE WHEN f.total IS NOT NULL THEN ceil(f.owed / f.amt)::int END,
+         f.nxt, f.paid, f.late, CASE WHEN f.late THEN f.prv END, f.nt
+  FROM flagged f
+  WHERE f.total IS NULL OR f.owed > 0
+  ORDER BY f.late DESC, f.nxt, f.nm;
+END;
+$$;
+GRANT EXECUTE ON FUNCTION public.get_upcoming_eft_payments() TO authenticated;
