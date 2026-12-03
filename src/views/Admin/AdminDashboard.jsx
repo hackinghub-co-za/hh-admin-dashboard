@@ -50,6 +50,7 @@ import MemberHoverCard from '../../components/MemberHoverCard';
 import { fetchExpenses, addExpense, updateExpense, deleteExpense } from '../../lib/expensesData';
 import { fetchOtherIncome, addOtherIncome, deleteOtherIncome, OTHER_INCOME_CATEGORIES } from '../../lib/otherIncomeData';
 import { fetchMonthlyIncome, INCOME_SOURCES, monthKey } from '../../lib/incomeData';
+import { fetchUpcomingEftPayments } from '../../lib/eftPlansData';
 import { forecastExpenses } from '../../lib/financeForecast';
 
 // Current month in South African time, as "YYYY-MM". Module scope so the
@@ -57,7 +58,7 @@ import { forecastExpenses } from '../../lib/financeForecast';
 const sastMonthNow = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' }).slice(0, 7);
 import { fetchFocusFive, addToFocusFive, removeFromFocusFive, fetchTodaysFocusFiveUpdates } from '../../lib/focusFiveData';
 import { fetchMemberDirectory } from '../../lib/memberDirectoryData';
-import { fetchRoadmapExclusions, addRoadmapExclusion, removeRoadmapExclusion } from '../../lib/roadmapExclusionsData';
+import { fetchRoadmapExclusions } from '../../lib/roadmapExclusionsData';
 import { fetchMenteesForMentor, addMentee, removeMentee } from '../../lib/mentorMenteesData';
 import {
   fetchAllCommunityBroadcasts, addCommunityBroadcast, updateCommunityBroadcast, deleteCommunityBroadcast,
@@ -1866,50 +1867,21 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   };
 
   // Roadmap Exclusions - see supabase/079_roadmap_exclusions.sql /
-  // src/lib/roadmapExclusionsData.js. Same shape as Focus 5 above: a
-  // member on this list has My Roadmap hidden entirely on their side, and
-  // is skipped by the roadmap-reminder email and the Stale Roadmaps queue
-  // below.
+  // src/lib/roadmapExclusionsData.js. A member on this list has My Roadmap
+  // hidden entirely on their side, and is skipped by the roadmap-reminder
+  // email and the Stale Roadmaps queue below. Its overview card was removed
+  // on 2026-12-03; the list itself still applies and is read-only here.
   const [roadmapExclusions, setRoadmapExclusions] = useState(isMockSession ? [] : []);
-  const [loadingRoadmapExclusions, setLoadingRoadmapExclusions] = useState(!isMockSession);
-  const [roadmapExclusionsError, setRoadmapExclusionsError] = useState(null);
-  const [editingRoadmapExclusions, setEditingRoadmapExclusions] = useState(false);
-  const [roadmapExclusionSearch, setRoadmapExclusionSearch] = useState('');
 
   useEffect(() => {
     if (isMockSession) return;
     let cancelled = false;
     fetchRoadmapExclusions()
       .then((data) => !cancelled && setRoadmapExclusions(data))
-      .catch((err) => !cancelled && setRoadmapExclusionsError(friendlyErrorMessage(err)))
-      .finally(() => !cancelled && setLoadingRoadmapExclusions(false));
+      .catch((err) => console.error('Roadmap exclusions failed to load:', err.message));
     return () => { cancelled = true; };
   }, [isMockSession, dataRefreshKey]);
 
-  const handleAddRoadmapExclusion = async (email) => {
-    if (roadmapExclusions.some((f) => f.memberEmail.toLowerCase() === email.toLowerCase())) return;
-    const optimistic = { id: email, memberEmail: email.toLowerCase(), addedAt: new Date().toISOString() };
-    setRoadmapExclusions([...roadmapExclusions, optimistic]);
-    if (isMockSession) return;
-    try {
-      await addRoadmapExclusion(email, user?.email);
-    } catch (err) {
-      setRoadmapExclusionsError(friendlyErrorMessage(err));
-      setRoadmapExclusions((prev) => prev.filter((f) => f.memberEmail.toLowerCase() !== email.toLowerCase()));
-    }
-  };
-
-  const handleRemoveRoadmapExclusion = async (email) => {
-    const previous = roadmapExclusions;
-    setRoadmapExclusions(roadmapExclusions.filter((f) => f.memberEmail.toLowerCase() !== email.toLowerCase()));
-    if (isMockSession) return;
-    try {
-      await removeRoadmapExclusion(email);
-    } catch (err) {
-      setRoadmapExclusionsError(friendlyErrorMessage(err));
-      setRoadmapExclusions(previous);
-    }
-  };
 
   // Jumps straight to a member's roadmap from anywhere in this component
   // (Focus 5's own card) - mirrors exactly what clicking a row in the
@@ -2194,6 +2166,17 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
       .catch((err) => console.error('get_monthly_income failed', err));
     return () => { cancelled = true; };
   }, [isMockSession, payments, otherIncome, expenses]);
+
+  // EFT payment plans (eftPlansData.js), for this month's income forecast.
+  const [eftPlans, setEftPlans] = useState([]);
+  useEffect(() => {
+    if (isMockSession) return undefined;
+    let cancelled = false;
+    fetchUpcomingEftPayments()
+      .then((rows) => { if (!cancelled) setEftPlans(rows); })
+      .catch((err) => console.error('get_upcoming_eft_payments failed', err));
+    return () => { cancelled = true; };
+  }, [isMockSession, payments]);
   const [loadingLivePayments, setLoadingLivePayments] = useState(!isMockSession);
   const [livePaymentsError, setLivePaymentsError] = useState(null);
 
@@ -2861,6 +2844,39 @@ Pick new people to present next Sunday`;
       };
     })
     .sort((a, b) => new Date(b.lastPaymentDate) - new Date(a.lastPaymentDate));
+
+  // This month's income forecast: what's already in (every source), plus
+  // EFT plan payments still due this month, plus PayFast renewals expected
+  // before month end. A PayFast renewal is a member whose last PayFast
+  // payment was in the past 45 days and whose next one (30 days on) lands
+  // between today and month end, at the same amount; members on an EFT
+  // plan or marked Left are skipped. Missed EFT payments are shown beside
+  // the forecast but not counted in it.
+  const currentMonth = monthKey(today);
+  const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59);
+  const forecastDayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const eftPlanEmails = new Set(eftPlans.map((pl) => pl.email.toLowerCase()));
+  const leftEmails = new Set(memberRoster.filter((m) => m.status === 'Left').map((m) => m.email.toLowerCase()));
+  const eftDueThisMonth = eftPlans
+    .filter((pl) => !pl.overdue && (pl.nextDue || '').startsWith(currentMonth))
+    .reduce((acc, pl) => acc + (pl.amountDue || 0), 0);
+  const eftOverdue = eftPlans.filter((pl) => pl.overdue).reduce((acc, pl) => acc + (pl.amountDue || 0), 0);
+  const latestPayfastByEmail = new Map();
+  revenuePayments
+    .filter((p) => p.type === 'Funds Received' && p.fundingType !== 'EFT')
+    .forEach((p) => {
+      const key = p.email.toLowerCase();
+      const prev = latestPayfastByEmail.get(key);
+      if (!prev || new Date(p.date) > new Date(prev.date)) latestPayfastByEmail.set(key, p);
+    });
+  const payfastRenewals = [...latestPayfastByEmail.entries()]
+    .filter(([email]) => !eftPlanEmails.has(email) && !leftEmails.has(email))
+    .map(([, p]) => ({ p, next: new Date(new Date(p.date).getTime() + 30 * 86400000) }))
+    .filter(({ p, next }) => (today - new Date(p.date)) <= 45 * 86400000 && next >= forecastDayStart && next <= monthEnd);
+  const payfastExpected = payfastRenewals.reduce((acc, r) => acc + r.p.amount, 0);
+  const receivedThisMonth = incomeForMonth(currentMonth).total;
+  const monthForecast = receivedThisMonth + eftDueThisMonth + payfastExpected;
+
 
   const filteredMemberRoster = memberRoster.filter(m =>
     (m.member.toLowerCase().includes(memberSearchQuery.toLowerCase()) ||
@@ -3898,99 +3914,6 @@ Pick new people to present next Sunday`;
               )}
             </div>
 
-            {/* Roadmap Exclusions - editable (supabase/079_roadmap_exclusions.sql).
-                A member on this list has My Roadmap hidden entirely on
-                their own side, and is skipped by the roadmap-reminder
-                email and the Stale Roadmaps queue above. No cap on size,
-                unlike Focus 5 - this is an opt-out list, not a curated
-                top-N. */}
-            <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Milestone size={18} color="var(--text-muted)" />
-                  <h3 style={{ margin: 0 }}>Roadmap Exclusions</h3>
-                </div>
-                <button
-                  className="btn btn-secondary"
-                  style={{ padding: '6px 10px', fontSize: '0.75rem' }}
-                  onClick={() => { setEditingRoadmapExclusions((v) => !v); setRoadmapExclusionSearch(''); }}
-                >
-                  <Pencil size={12} /> {editingRoadmapExclusions ? 'Done' : 'Edit'}
-                </button>
-              </div>
-              <p style={{ fontSize: '0.8rem', margin: 0 }}>Members who've opted out of the Roadmap track entirely - no roadmap, no nudges, no reminder emails.</p>
-              {roadmapExclusionsError && <p style={{ fontSize: '0.78rem', color: 'var(--danger)', margin: 0 }}>{roadmapExclusionsError}</p>}
-
-              {!editingRoadmapExclusions ? (
-                loadingRoadmapExclusions ? (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>Loading...</p>
-                ) : roadmapExclusions.length === 0 ? (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>Nobody's excluded - click Edit to add someone who isn't interested in the roadmap.</p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {roadmapExclusions.map((f) => {
-                      const match = memberRoster.find((m) => m.email.toLowerCase() === f.memberEmail.toLowerCase());
-                      return (
-                        <div key={f.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                          <span style={{ fontSize: '0.85rem', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{match?.member || f.memberEmail}</span>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>{formatDate(f.addedAt)}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {roadmapExclusions.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      {roadmapExclusions.map((f) => {
-                        const match = memberRoster.find((m) => m.email.toLowerCase() === f.memberEmail.toLowerCase());
-                        return (
-                          <div key={f.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 10px', borderRadius: 'var(--border-radius-sm)', background: 'var(--bg-tertiary)' }}>
-                            <span style={{ fontSize: '0.82rem', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{match?.member || f.memberEmail}</span>
-                            <button onClick={() => handleRemoveRoadmapExclusion(f.memberEmail)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', flexShrink: 0, display: 'flex' }}>
-                              <X size={14} />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid var(--border-color)', borderRadius: 'var(--border-radius-sm)', padding: '8px 10px' }}>
-                    <Search size={14} color="var(--text-muted)" />
-                    <input
-                      type="text"
-                      placeholder="Search members to exclude..."
-                      value={roadmapExclusionSearch}
-                      onChange={(e) => setRoadmapExclusionSearch(e.target.value)}
-                      style={{ background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-primary)', fontSize: '0.82rem', width: '100%' }}
-                    />
-                  </div>
-                  {roadmapExclusionSearch.trim() && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '220px', overflowY: 'auto' }}>
-                      {memberRoster
-                        .filter((m) =>
-                          !roadmapExclusions.some((f) => f.memberEmail.toLowerCase() === m.email.toLowerCase()) &&
-                          (m.member.toLowerCase().includes(roadmapExclusionSearch.toLowerCase()) || m.email.toLowerCase().includes(roadmapExclusionSearch.toLowerCase()))
-                        )
-                        .slice(0, 8)
-                        .map((m) => (
-                          <button
-                            key={m.email}
-                            className="hover-glow"
-                            onClick={() => { handleAddRoadmapExclusion(m.email); setRoadmapExclusionSearch(''); }}
-                            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.82rem', textAlign: 'left' }}
-                          >
-                            <UserPlus size={13} color="var(--accent-cyan)" style={{ flexShrink: 0 }} />
-                            <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{m.member} <span style={{ color: 'var(--text-muted)' }}>· {m.email}</span></span>
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       );
@@ -8294,6 +8217,19 @@ Pick new people to present next Sunday`;
                 {zar(pickedIncome.total)}
               </h2>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>{pickedIsCurrent ? 'This month to date' : 'Whole month'}, every source</div>
+            </div>
+
+            <div className="glass-card" style={{ border: '1px dashed var(--accent-cyan)' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Forecast · {monthName(currentMonth)}</span>
+              <h2 style={{ fontSize: '1.75rem', marginTop: '8px', color: 'var(--accent-cyan)', fontWeight: 700 }}>
+                {zar(monthForecast)}
+              </h2>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <span>{zar(receivedThisMonth)} received so far</span>
+                <span>+ {zar(eftDueThisMonth)} EFT plans still due</span>
+                <span>+ {zar(payfastExpected)} PayFast renewals ({payfastRenewals.length})</span>
+                {eftOverdue > 0 && <span style={{ color: 'var(--danger)' }}>{zar(eftOverdue)} overdue EFT, not counted</span>}
+              </div>
             </div>
 
             <div className="glass-card" style={{ border: '1px solid var(--accent-purple)' }}>
