@@ -210,7 +210,10 @@ export async function fetchEftPayments() {
     pfId: row.pf_id,
     member: row.member,
     email: row.email,
-    type: 'Funds Received',
+    // A negative EFT row is money paid back (a refund), so it's typed like a
+    // PayFast refund: it still nets off revenue and Total Spent, but never
+    // becomes anyone's last payment or last plan.
+    type: Number(row.amount) < 0 ? 'REFUNDED' : 'Funds Received',
     plan: row.plan,
     amount: Number(row.amount),
     fee: Number(row.fee) || 0,

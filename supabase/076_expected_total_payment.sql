@@ -211,7 +211,8 @@ REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, D
 -- Admin: every live plan with its next due date and amount, overdue ones
 -- first. A plan is overdue when its most recent due date (on or after
 -- starts_on) has passed with no completed payment, EFT or PayFast, from 5
--- days before it onwards. Plans for members who have left, or who have
+-- days before it onwards (refunds, which are negative, don't count).
+-- Plans for members who have left, or who have
 -- paid their expected total in full, aren't listed.
 CREATE OR REPLACE FUNCTION public.get_upcoming_eft_payments()
 RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
@@ -234,10 +235,10 @@ BEGIN
            public._eft_due_in_month(v_today, pl.payment_day) AS due_this,
            (SELECT max(x.d) FROM (
               SELECT (e.date AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.eft_payments e
-              WHERE lower(e.email) = pl.email AND e.status = 'COMPLETE'
+              WHERE lower(e.email) = pl.email AND e.status = 'COMPLETE' AND e.amount > 0
               UNION ALL
               SELECT (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date FROM public.payfast_transactions p
-              WHERE lower(p.email) = pl.email AND p.payment_status = 'COMPLETE') x) AS paid
+              WHERE lower(p.email) = pl.email AND p.payment_status = 'COMPLETE' AND p.amount > 0) x) AS paid
     FROM public.eft_payment_plans pl
     JOIN public.member_profiles m ON m.email = pl.email
     WHERE m.status <> 'Left'
