@@ -73,3 +73,82 @@ CREATE POLICY "admins manage other income"
   ON public.other_income FOR ALL
   USING (public.is_admin(auth.uid()))
   WITH CHECK (public.is_admin(auth.uid()));
+
+-- =========================================================================
+-- MONTHLY INCOME, EVERY SOURCE (2026-12-03)
+-- =========================================================================
+-- One figure per month for everything that came in, split by source, for
+-- the Overview's Gross Revenue Trend and the Finances tab's month picker:
+--   payfast       - completed PayFast member payments, less PayFast refunds
+--   eft           - recorded member EFTs, less EFT refunds (negative rows)
+--   deposits      - waiting-list deposits (intake_reservations). A deposit
+--                   is usually also recorded as a payment; that payment is
+--                   moved here (same email and amount, within 7 days) so
+--                   it's never counted twice. A deposit with no matching
+--                   payment counts from the waiting-list entry itself.
+--   consultations - R200 consultations paid on the website (PayFast)
+--   other_income  - referral fees, sponsorships, EFT consultations, etc.
+-- Months are calendar months in SAST. Admin only.
+CREATE OR REPLACE FUNCTION public.get_monthly_income(p_from DATE, p_to DATE)
+RETURNS TABLE (month DATE, payfast NUMERIC, eft NUMERIC, deposits NUMERIC, consultations NUMERIC,
+               other_income NUMERIC, total NUMERIC)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+#variable_conflict use_column
+BEGIN
+  IF NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Not allowed';
+  END IF;
+  RETURN QUERY
+  WITH pay AS (
+    SELECT 'payfast'::text AS src, p.id AS pid, lower(p.email) AS em, p.amount AS amt,
+           (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date AS d
+    FROM public.payfast_transactions p
+    WHERE p.payment_status IN ('COMPLETE', 'REFUNDED')
+    UNION ALL
+    SELECT 'eft', e.id, lower(e.email), e.amount, (e.date AT TIME ZONE 'Africa/Johannesburg')::date
+    FROM public.eft_payments e
+    WHERE e.status = 'COMPLETE'
+  ),
+  res AS (
+    SELECT r.id AS rid, lower(r.email) AS em, r.deposit_amount AS amt, r.paid_on AS d
+    FROM public.intake_reservations r
+    WHERE r.status <> 'Cancelled' AND r.deposit_amount > 0
+  ),
+  matched AS (
+    SELECT DISTINCT ON (r.rid) r.rid, p.src, p.pid
+    FROM res r JOIN pay p ON p.em = r.em AND p.amt = r.amt AND abs(p.d - r.d) <= 7
+    ORDER BY r.rid, abs(p.d - r.d), p.pid
+  ),
+  lines AS (
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM matched m WHERE m.src = p.src AND m.pid = p.pid)
+                THEN 'deposits' ELSE p.src END AS kind,
+           p.amt, p.d
+    FROM pay p
+    UNION ALL
+    SELECT 'deposits', r.amt, r.d FROM res r
+    WHERE NOT EXISTS (SELECT 1 FROM matched m WHERE m.rid = r.rid)
+    UNION ALL
+    SELECT 'consultations', c.amount, (c.created_at AT TIME ZONE 'Africa/Johannesburg')::date
+    FROM public.consultation_payments c
+    WHERE c.payment_status = 'COMPLETE'
+    UNION ALL
+    SELECT 'other', o.amount, o.received_on FROM public.other_income o
+  ),
+  months AS (
+    SELECT generate_series(date_trunc('month', p_from)::date, date_trunc('month', p_to)::date, interval '1 month')::date AS mo
+  )
+  SELECT mo.mo,
+         COALESCE(sum(l.amt) FILTER (WHERE l.kind = 'payfast'), 0),
+         COALESCE(sum(l.amt) FILTER (WHERE l.kind = 'eft'), 0),
+         COALESCE(sum(l.amt) FILTER (WHERE l.kind = 'deposits'), 0),
+         COALESCE(sum(l.amt) FILTER (WHERE l.kind = 'consultations'), 0),
+         COALESCE(sum(l.amt) FILTER (WHERE l.kind = 'other'), 0),
+         COALESCE(sum(l.amt), 0)
+  FROM months mo
+  LEFT JOIN lines l ON date_trunc('month', l.d)::date = mo.mo
+  GROUP BY mo.mo
+  ORDER BY mo.mo;
+END;
+$$;
+GRANT EXECUTE ON FUNCTION public.get_monthly_income(DATE, DATE) TO authenticated;

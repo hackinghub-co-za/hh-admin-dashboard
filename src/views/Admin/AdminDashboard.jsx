@@ -49,6 +49,7 @@ import { fetchCertCalendar, addCertCalendarEntry, updateCertCalendarResult, upda
 import MemberHoverCard from '../../components/MemberHoverCard';
 import { fetchExpenses, addExpense, updateExpense, deleteExpense } from '../../lib/expensesData';
 import { fetchOtherIncome, addOtherIncome, deleteOtherIncome, OTHER_INCOME_CATEGORIES } from '../../lib/otherIncomeData';
+import { fetchMonthlyIncome, INCOME_SOURCES, monthKey } from '../../lib/incomeData';
 import { forecastExpenses } from '../../lib/financeForecast';
 
 // Current month in South African time, as "YYYY-MM". Module scope so the
@@ -2176,6 +2177,23 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   // recorded live since - see 033_payfast_transactions.sql). Mock Admin has
   // no Supabase session, so it only ever sees the anonymized fixture data.
   const [payments, setPayments] = useState(isMockSession ? payfastTransactionsMockData : []);
+
+  // Income per month from every source (incomeData.js): PayFast, EFT,
+  // waiting-list deposits, website consultations and other income. Drives
+  // the Gross Revenue Trend chart and the Finances tab's month picker.
+  // Reloaded whenever payments, other income or expenses change. Until it
+  // loads (or in the mock session) both fall back to member payments only.
+  const [monthlyIncome, setMonthlyIncome] = useState([]);
+  const [financeMonth, setFinanceMonth] = useState(() => monthKey(new Date()));
+  useEffect(() => {
+    if (isMockSession) return undefined;
+    let cancelled = false;
+    const now = new Date();
+    fetchMonthlyIncome(new Date(now.getFullYear(), now.getMonth() - 12, 1), now)
+      .then((rows) => { if (!cancelled) setMonthlyIncome(rows); })
+      .catch((err) => console.error('get_monthly_income failed', err));
+    return () => { cancelled = true; };
+  }, [isMockSession, payments, otherIncome, expenses]);
   const [loadingLivePayments, setLoadingLivePayments] = useState(!isMockSession);
   const [livePaymentsError, setLivePaymentsError] = useState(null);
 
@@ -2664,18 +2682,23 @@ Pick new people to present next Sunday`;
     const d = new Date(today.getFullYear(), today.getMonth() - (6 - i), 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
-  const revenueTrend = revenueTrendMonths.map(month => {
-    const monthPayments = payments.filter(p => p.type === 'Funds Received' && p.date.startsWith(month));
+  // Each month is the full income from get_monthly_income (every source,
+  // refunds netted off). Before it loads, or in the mock session, a month
+  // falls back to member payments from `payments` (PayFast + EFT only).
+  const incomeByMonth = new Map(monthlyIncome.map((r) => [r.month, r]));
+  const incomeForMonth = (month) => {
+    const row = incomeByMonth.get(month);
+    if (row) return row;
+    const monthPayments = revenuePayments.filter(p => p.date.startsWith(month));
     const payfast = monthPayments.filter(p => p.fundingType !== 'EFT').reduce((acc, p) => acc + p.amount, 0);
     const eft = monthPayments.filter(p => p.fundingType === 'EFT').reduce((acc, p) => acc + p.amount, 0);
-    return {
-      month,
-      label: new Date(`${month}-01`).toLocaleDateString('en-ZA', { month: 'short' }),
-      payfast,
-      eft,
-      total: payfast + eft,
-    };
-  });
+    return { month, payfast, eft, deposits: 0, consultations: 0, otherIncome: 0, total: payfast + eft };
+  };
+  const revenueTrend = revenueTrendMonths.map(month => ({
+    ...incomeForMonth(month),
+    label: new Date(`${month}-01`).toLocaleDateString('en-ZA', { month: 'short' }),
+    year: month.slice(0, 4),
+  }));
   // Two reference lines on the trend chart: the monthly Target to aim for,
   // and the Standard - the baseline month that's expected. Both are folded
   // into the axis max below (Target with ~10% headroom) so they always stay
@@ -3469,15 +3492,13 @@ Pick new people to present next Sunday`;
             <div className="glass-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
                 <h3 style={{ margin: 0 }}>Gross Revenue Trend (ZAR)</h3>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                    <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: 'var(--accent-cyan)', display: 'inline-block', flexShrink: 0 }} />
-                    PayFast
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                    <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: 'var(--warning)', display: 'inline-block', flexShrink: 0 }} />
-                    EFT
-                  </div>
+                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+                  {INCOME_SOURCES.map((src) => (
+                    <div key={src.key} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: src.color, display: 'inline-block', flexShrink: 0 }} />
+                      {src.label}
+                    </div>
+                  ))}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                     <span style={{ width: '14px', height: '0', borderTop: '2px dashed var(--success)', display: 'inline-block', flexShrink: 0 }} />
                     Target (R{REVENUE_TARGET.toLocaleString('en-ZA')})
@@ -3526,12 +3547,12 @@ Pick new people to present next Sunday`;
 
                   <div style={{ height: '160px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: '12px', position: 'relative' }}>
                     {revenueTrend.map((m) => {
-                      const payfastHeight = (m.payfast / revenueTrendNiceMax) * 160;
-                      const eftHeight = (m.eft / revenueTrendNiceMax) * 160;
-                      // The divider between segments is carved out of the
-                      // PayFast segment, not added on top, so the stack's
-                      // total height is exactly the month's total.
-                      const hasBoth = m.payfast > 0 && m.eft > 0;
+                      // One segment per income source, PayFast at the bottom.
+                      // A source netted below zero by refunds draws nothing.
+                      const segments = INCOME_SOURCES
+                        .map((src) => ({ ...src, value: Math.max(0, m[src.key] || 0) }))
+                        .filter((seg) => seg.value > 0);
+                      const stackHeight = segments.reduce((acc, seg) => acc + (seg.value / revenueTrendNiceMax) * 160, 0);
                       const isHovered = hoveredTrendMonth === m.month;
                       return (
                         <div
@@ -3545,7 +3566,7 @@ Pick new people to present next Sunday`;
                               role="tooltip"
                               style={{
                                 position: 'absolute',
-                                bottom: `${payfastHeight + eftHeight + 30}px`,
+                                bottom: `${stackHeight + 30}px`,
                                 background: 'var(--bg-primary)',
                                 border: '1px solid var(--border-color)',
                                 borderRadius: 'var(--border-radius-sm)',
@@ -3556,19 +3577,15 @@ Pick new people to present next Sunday`;
                                 boxShadow: 'var(--glass-shadow)',
                               }}
                             >
-                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>{m.label} 2026</div>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', color: 'var(--text-secondary)' }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ width: '8px', height: '2px', background: 'var(--accent-cyan)', display: 'inline-block' }} /> PayFast
-                                </span>
-                                <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>R {m.payfast.toLocaleString('en-ZA')}</span>
-                              </div>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <span style={{ width: '8px', height: '2px', background: 'var(--warning)', display: 'inline-block' }} /> EFT
-                                </span>
-                                <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>R {m.eft.toLocaleString('en-ZA')}</span>
-                              </div>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '6px' }}>{m.label} {m.year}</div>
+                              {INCOME_SOURCES.map((src, idx) => (
+                                <div key={src.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', color: 'var(--text-secondary)', marginTop: idx ? '3px' : 0 }}>
+                                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span style={{ width: '8px', height: '2px', background: src.color, display: 'inline-block' }} /> {src.label}
+                                  </span>
+                                  <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>R {(m[src.key] || 0).toLocaleString('en-ZA')}</span>
+                                </div>
+                              ))}
                               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', borderTop: '1px solid var(--border-color)', marginTop: '6px', paddingTop: '6px' }}>
                                 <span style={{ color: 'var(--text-secondary)' }}>Total</span>
                                 <span style={{ color: 'var(--success)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>R {m.total.toLocaleString('en-ZA')}</span>
@@ -3580,14 +3597,22 @@ Pick new people to present next Sunday`;
                             {m.total > 0 ? `R${Math.round(m.total).toLocaleString('en-ZA')}` : 'R 0'}
                           </span>
 
-                          <div style={{ width: '22px', display: 'flex', flexDirection: 'column', filter: isHovered ? 'brightness(1.2)' : 'none', transition: 'filter 0.15s ease' }}>
-                            {m.eft > 0 && (
-                              <div style={{ width: '100%', height: `${Math.max(eftHeight, 3)}px`, background: 'var(--warning)', borderRadius: '4px 4px 0 0' }} />
-                            )}
-                            {m.payfast > 0 && (
-                              <div style={{ width: '100%', boxSizing: 'border-box', height: `${Math.max(payfastHeight, 3)}px`, background: 'var(--accent-cyan)', borderTop: hasBoth ? '2px solid var(--bg-primary)' : 'none', borderRadius: m.eft > 0 ? '0' : '4px 4px 0 0' }} />
-                            )}
-                            {m.total === 0 && (
+                          <div style={{ width: '22px', display: 'flex', flexDirection: 'column-reverse', filter: isHovered ? 'brightness(1.2)' : 'none', transition: 'filter 0.15s ease' }}>
+                            {segments.map((seg, idx) => (
+                              <div
+                                key={seg.key}
+                                style={{
+                                  width: '100%',
+                                  boxSizing: 'border-box',
+                                  height: `${Math.max((seg.value / revenueTrendNiceMax) * 160, 3)}px`,
+                                  background: seg.color,
+                                  // A thin divider carved out of each upper segment, so the stack stays the month's height.
+                                  borderBottom: idx > 0 ? '2px solid var(--bg-primary)' : 'none',
+                                  borderRadius: idx === segments.length - 1 ? '4px 4px 0 0' : '0',
+                                }}
+                              />
+                            ))}
+                            {segments.length === 0 && (
                               <div style={{ width: '100%', height: '2px', background: 'var(--border-color)' }} />
                             )}
                           </div>
@@ -8150,7 +8175,7 @@ Pick new people to present next Sunday`;
         </div>
       );
 
-    case 'finances':
+    case 'finances': {
       // Calculate Year, Month (the real current month - this used to be a
       // hardcoded '2026-08' literal, so it silently stopped updating the
       // moment the real month moved past August, same root cause as the
@@ -8164,10 +8189,24 @@ Pick new people to present next Sunday`;
       // revenue figure on this page.
       const yearlyRevenue = revenuePayments.reduce((acc, p) => acc + p.amount, 0);
 
-      const currentMonthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-      const monthlyRevenue = revenuePayments
-        .filter(p => p.date.startsWith(currentMonthKey))
-        .reduce((acc, p) => acc + p.amount, 0);
+      // Income cards and the month picker use every source (incomeForMonth:
+      // PayFast, EFT, deposits, consultations, other income, refunds netted
+      // off). yearlyRevenue above stays member payments only: it's the
+      // denominator for Revenue Distribution by Clearance Tier below.
+      const thisYear = today.getFullYear();
+      const yearToDateIncome = Array.from({ length: today.getMonth() + 1 }, (_, i) => incomeForMonth(`${thisYear}-${String(i + 1).padStart(2, '0')}`))
+        .reduce((acc, r) => acc + r.total, 0);
+      const financeMonthOptions = Array.from({ length: 13 }, (_, i) => monthKey(new Date(thisYear, today.getMonth() - i, 1)));
+      const monthName = (key) => new Date(`${key}-01T00:00:00`).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
+      const pickedIncome = incomeForMonth(financeMonth);
+      const pickedIsCurrent = financeMonth === monthKey(today);
+      const pickedExpenses = expenses.filter((x) => (x.date || '').startsWith(financeMonth));
+      const pickedExpenseTotal = pickedExpenses.reduce((acc, x) => acc + x.amount, 0);
+      const pickedExpenseByCategory = EXPENSE_CATEGORIES
+        .map((c) => ({ category: c, amount: pickedExpenses.filter((x) => x.category === c).reduce((acc, x) => acc + x.amount, 0) }))
+        .filter((c) => c.amount !== 0);
+      const pickedNet = pickedIncome.total - pickedExpenseTotal;
+      const zar = (n) => `R ${n.toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
       const past7DaysCutoff = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
       const weeklyRevenue = revenuePayments
@@ -8227,25 +8266,34 @@ Pick new people to present next Sunday`;
         <div>
           <div style={{ marginBottom: '32px' }}>
             <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Financial Ledger & PayFast Intelligence</h1>
-            <p>Live gross income breakdowns (Yearly, Monthly, Weekly), transaction history, and upcoming recurring subscription renewals.</p>
+            <p>Income from every source (PayFast, EFT, deposits, consultations and other income), a month-by-month income and expenses summary, transaction history, and upcoming payments.</p>
           </div>
 
           {/* Gross Revenue Timeframe Metrics */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '32px' }}>
             <div className="glass-card" style={{ border: '1px solid var(--success)' }}>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Yearly Gross Revenue (2026)</span>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Income {thisYear}</span>
               <h2 style={{ fontSize: '1.75rem', marginTop: '8px', color: 'var(--success)', fontWeight: 700 }}>
-                R {yearlyRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
+                {zar(yearToDateIncome)}
               </h2>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Jan 1 – Aug 7, 2026</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>1 Jan – {today.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })} {thisYear}, every source</div>
             </div>
 
             <div className="glass-card" style={{ border: '1px solid var(--accent-cyan)' }}>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Monthly Gross Revenue (Aug)</span>
+              <label htmlFor="finance-month" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Income for</label>
+              <select
+                id="finance-month"
+                className="form-input"
+                value={financeMonth}
+                onChange={(e) => setFinanceMonth(e.target.value)}
+                style={{ marginTop: '6px', padding: '6px 10px', fontSize: '0.85rem' }}
+              >
+                {financeMonthOptions.map((key) => <option key={key} value={key}>{monthName(key)}</option>)}
+              </select>
               <h2 style={{ fontSize: '1.75rem', marginTop: '8px', color: 'var(--accent-cyan)', fontWeight: 700 }}>
-                R {monthlyRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
+                {zar(pickedIncome.total)}
               </h2>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>August 2026 to date</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>{pickedIsCurrent ? 'This month to date' : 'Whole month'}, every source</div>
             </div>
 
             <div className="glass-card" style={{ border: '1px solid var(--accent-purple)' }}>
@@ -8253,7 +8301,7 @@ Pick new people to present next Sunday`;
               <h2 style={{ fontSize: '1.75rem', marginTop: '8px', color: 'var(--accent-purple)', fontWeight: 700 }}>
                 R {weeklyRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
               </h2>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Past 7 Days</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Member payments, past 7 days</div>
             </div>
 
             <div className="glass-card">
@@ -8262,6 +8310,54 @@ Pick new people to present next Sunday`;
                 R {monthlyRecurringRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
               </h2>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Active Membership Run-Rate</div>
+            </div>
+          </div>
+
+          {/* Income and expenses for the month picked above */}
+          <div className="glass-card" style={{ marginBottom: '32px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0 }}>{monthName(financeMonth)}: income and expenses</h3>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Change the month in the card above</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '24px' }}>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Income</div>
+                {INCOME_SOURCES.map((src) => (
+                  <div key={src.key} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '0.9rem', borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: src.color, display: 'inline-block' }} />
+                      {src.label}
+                    </span>
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{zar(pickedIncome[src.key] || 0)}</span>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0', fontWeight: 700 }}>
+                  <span>Total income</span>
+                  <span style={{ color: 'var(--success)', fontVariantNumeric: 'tabular-nums' }}>{zar(pickedIncome.total)}</span>
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Expenses</div>
+                {pickedExpenseByCategory.length === 0 ? (
+                  <div style={{ padding: '6px 0', fontSize: '0.9rem', color: 'var(--text-muted)' }}>No expenses logged for this month.</div>
+                ) : pickedExpenseByCategory.map((c) => (
+                  <div key={c.category} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '0.9rem', borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)' }}>
+                      <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: EXPENSE_CATEGORY_COLORS[c.category], display: 'inline-block' }} />
+                      {c.category}
+                    </span>
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>{zar(c.amount)}</span>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0 0', fontWeight: 700 }}>
+                  <span>Total expenses</span>
+                  <span style={{ color: 'var(--warning)', fontVariantNumeric: 'tabular-nums' }}>{zar(pickedExpenseTotal)}</span>
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--border-color)', fontSize: '1.1rem', fontWeight: 700 }}>
+              <span>Net {pickedNet >= 0 ? 'profit' : 'loss'}</span>
+              <span style={{ color: pickedNet >= 0 ? 'var(--success)' : 'var(--danger)', fontVariantNumeric: 'tabular-nums' }}>{pickedNet < 0 ? '−' : ''}{zar(Math.abs(pickedNet))}</span>
             </div>
           </div>
 
@@ -8611,7 +8707,7 @@ Pick new people to present next Sunday`;
           </div>
         </div>
       );
-
+    }
     case 'team':
     case 'orgchart': {
       const renderTeamRolesTab = () => {
