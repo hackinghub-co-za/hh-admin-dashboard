@@ -51,7 +51,7 @@ export function goodbyeEmailSubject(firstName: string | null): string {
 export function goodbyeEmailHtml(firstName: string | null, track: string | null): string {
   const greeting = firstName ? `Hi ${escapeHtml(firstName)},` : 'Hi,';
   const wish = track
-    ? `Wishing you all the best with your next steps in ${escapeHtml(track)}.`
+    ? `Wishing you all the best on your ${escapeHtml(track)} path.`
     : 'Wishing you all the best with your next steps in cyber.';
   return `
     <div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#1b1d3a;max-width:560px;">
