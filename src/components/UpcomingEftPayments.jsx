@@ -93,6 +93,19 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
     }
   };
 
+  const setUpPlanFor = (m) => {
+    setForm({ ...emptyForm, email: m.email, monthlyAmount: '' });
+    setMemberQuery(`${m.member} (${m.email})`);
+  };
+
+  // Members who owe money but have no plan: nothing reminds them, and
+  // nothing says when the money is coming. Each gets a one-click set-up.
+  const onPlan = new Set(rows.map((r) => r.email.toLowerCase()));
+  const owingWithoutPlan = loading ? [] : members
+    .filter((m) => m.status !== 'Left' && Number(m.profile?.moneyOwed) > 0 && !onPlan.has(m.email.toLowerCase()))
+    .sort((a, b) => Number(b.profile.moneyOwed) - Number(a.profile.moneyOwed));
+  const owingTotal = owingWithoutPlan.reduce((s, m) => s + Number(m.profile.moneyOwed), 0);
+
   const overdueCount = rows.filter((r) => r.overdue).length;
   const dueIn30 = rows.filter((r) => daysFromToday(r.nextDue) <= 30).reduce((s, r) => s + (r.amountDue || 0), 0);
   const cell = { padding: '12px 8px', verticalAlign: 'top' };
@@ -111,13 +124,29 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
         </button>
       </div>
       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 16px' }}>
-        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual.
+        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual. Members get an email reminder 3 days before each due date, and a nudge 3 days after a missed one.
         {rows.length > 0 && <> Expected in the next 30 days: <strong style={{ color: 'var(--text-primary)' }}>{rand(dueIn30)}</strong>.</>}
       </p>
 
       {error && (
         <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.1)', border: '1px solid rgba(var(--danger-rgb), 0.2)', color: 'var(--danger)', fontSize: '0.85rem' }}>
           {error}
+        </div>
+      )}
+
+      {owingWithoutPlan.length > 0 && (
+        <div style={{ padding: '12px 16px', marginBottom: '16px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--warning-rgb), 0.08)', border: '1px solid rgba(var(--warning-rgb), 0.25)' }}>
+          <div style={{ fontSize: '0.85rem', marginBottom: '8px' }}>
+            <strong>{owingWithoutPlan.length} member{owingWithoutPlan.length === 1 ? ' owes' : 's owe'} {rand(owingTotal)} with no payment plan.</strong>{' '}
+            <span style={{ color: 'var(--text-secondary)' }}>Without a plan they get no reminders. Set a day and amount for each.</span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            {owingWithoutPlan.map((m) => (
+              <button key={m.email} type="button" className="btn btn-secondary" onClick={() => setUpPlanFor(m)} style={{ fontSize: '0.78rem', padding: '5px 10px' }}>
+                {m.member} · {rand(m.profile.moneyOwed)}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

@@ -208,31 +208,25 @@ $$;
 GRANT EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) FROM PUBLIC, anon;
 
--- Admin: every live plan with its next due date and amount, overdue ones
--- first. A plan is overdue when its most recent due date (on or after
--- starts_on) has passed with no completed payment, EFT or PayFast, from 5
--- days before it onwards (refunds, which are negative, don't count).
--- Plans for members who have left, or who have
--- paid their expected total in full, aren't listed.
-CREATE OR REPLACE FUNCTION public.get_upcoming_eft_payments()
+-- Every live plan with its next due date and amount, overdue ones first,
+-- as of p_today. A plan is overdue when its most recent due date (on or
+-- after starts_on) has passed with no completed payment, EFT or PayFast,
+-- from 5 days before it onwards (refunds, which are negative, don't count).
+-- Plans for members who have left, or who have paid their expected total in
+-- full, aren't listed. Internal: get_upcoming_eft_payments() (admins) and
+-- get_eft_reminders_due() (the reminder cron) read it.
+DROP FUNCTION IF EXISTS public._eft_plan_schedule(DATE);
+CREATE FUNCTION public._eft_plan_schedule(p_today DATE)
 RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
                expected_total NUMERIC, money_owed NUMERIC, amount_due NUMERIC, payments_left INTEGER,
                next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
-#variable_conflict use_column
-DECLARE
-  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
-BEGIN
-  IF NOT public.is_admin(auth.uid()) THEN
-    RAISE EXCEPTION 'Not allowed';
-  END IF;
-  RETURN QUERY
   WITH base AS (
     SELECT pl.email AS em, COALESCE(NULLIF(btrim(m.full_name), ''), pl.email) AS nm,
            pl.payment_day AS pday, pl.monthly_amount AS amt, pl.starts_on AS since, pl.notes AS nt,
            m.expected_total_payment AS total, COALESCE(m.money_owed, 0) AS owed,
-           public._eft_due_in_month(v_today, pl.payment_day) AS due_this,
+           public._eft_due_in_month(p_today, pl.payment_day) AS due_this,
            (SELECT max(x.d) FROM (
               SELECT (e.date AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.eft_payments e
               WHERE lower(e.email) = pl.email AND e.status = 'COMPLETE' AND e.amount > 0
@@ -245,9 +239,9 @@ BEGIN
   ),
   dated AS (
     SELECT b.*,
-           CASE WHEN v_today <= b.due_this THEN b.due_this
-                ELSE public._eft_due_in_month((v_today + interval '1 month')::date, b.pday) END AS nxt,
-           CASE WHEN v_today <= b.due_this THEN public._eft_due_in_month((v_today - interval '1 month')::date, b.pday)
+           CASE WHEN p_today <= b.due_this THEN b.due_this
+                ELSE public._eft_due_in_month((p_today + interval '1 month')::date, b.pday) END AS nxt,
+           CASE WHEN p_today <= b.due_this THEN public._eft_due_in_month((p_today - interval '1 month')::date, b.pday)
                 ELSE b.due_this END AS prv
     FROM base b
   ),
@@ -261,6 +255,100 @@ BEGIN
   FROM flagged f
   WHERE f.total IS NULL OR f.owed > 0
   ORDER BY f.late DESC, f.nxt, f.nm;
+$$;
+REVOKE EXECUTE ON FUNCTION public._eft_plan_schedule(DATE) FROM PUBLIC, anon, authenticated;
+
+-- Admin: the plans as of today, for the Upcoming EFT Payments card.
+CREATE OR REPLACE FUNCTION public.get_upcoming_eft_payments()
+RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
+               expected_total NUMERIC, money_owed NUMERIC, amount_due NUMERIC, payments_left INTEGER,
+               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Not allowed';
+  END IF;
+  RETURN QUERY SELECT * FROM public._eft_plan_schedule((now() AT TIME ZONE 'Africa/Johannesburg')::date);
 END;
 $$;
 GRANT EXECUTE ON FUNCTION public.get_upcoming_eft_payments() TO authenticated;
+
+-- -------------------------------------------------------------------------
+-- EFT payment reminders (2026-12-09). The eft-payment-reminders function
+-- runs daily at 07:00 SAST and emails members on a plan:
+--   'upcoming' - 3 days before a due date (or later, up to the day itself,
+--                if a run was missed), unless they've already paid for it.
+--   'overdue'  - from 3 days after a missed due date, once per due date.
+-- Each send is logged here so nobody gets the same reminder twice. Siya
+-- gets one summary email per run that had anything in it.
+CREATE TABLE IF NOT EXISTS public.eft_reminder_log (
+  email TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('upcoming', 'overdue')),
+  due_date DATE NOT NULL,
+  amount NUMERIC NOT NULL,
+  sent_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now()),
+  PRIMARY KEY (email, kind, due_date)
+);
+ALTER TABLE public.eft_reminder_log ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins read eft reminder log" ON public.eft_reminder_log;
+CREATE POLICY "admins read eft reminder log" ON public.eft_reminder_log
+  FOR SELECT USING (public.is_admin(auth.uid()));
+
+-- Service role (the reminder cron): the reminders to send today, plus
+-- every plan that's currently overdue for Siya's summary (to_send = false
+-- for those that were already reminded).
+DROP FUNCTION IF EXISTS public.get_eft_reminders_due();
+CREATE FUNCTION public.get_eft_reminders_due()
+RETURNS TABLE (email TEXT, full_name TEXT, kind TEXT, due_date DATE, amount NUMERIC,
+               money_owed NUMERIC, expected_total NUMERIC, payments_left INTEGER, to_send BOOLEAN)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+  WITH t AS (SELECT (now() AT TIME ZONE 'Africa/Johannesburg')::date AS d),
+  s AS (SELECT p.* FROM t, public._eft_plan_schedule(t.d) p),
+  candidates AS (
+    SELECT s.email, s.full_name, 'upcoming'::text AS kind, s.next_due AS due_date, s.amount_due AS amount,
+           s.money_owed, s.expected_total, s.payments_left
+    FROM s, t
+    WHERE NOT s.overdue AND s.amount_due > 0
+      AND s.next_due >= s.starts_on
+      AND s.next_due - t.d BETWEEN 0 AND 3
+      AND (s.last_paid_on IS NULL OR s.last_paid_on < s.next_due - 5)
+    UNION ALL
+    SELECT s.email, s.full_name, 'overdue', s.missed_due, s.amount_due,
+           s.money_owed, s.expected_total, s.payments_left
+    FROM s, t
+    WHERE s.overdue AND s.amount_due > 0
+  )
+  SELECT c.*,
+         (NOT EXISTS (SELECT 1 FROM public.eft_reminder_log l
+                      WHERE l.email = c.email AND l.kind = c.kind AND l.due_date = c.due_date)
+          AND (c.kind = 'upcoming' OR (SELECT t.d FROM t) - c.due_date >= 3)) AS to_send
+  FROM candidates c
+  ORDER BY c.kind DESC, c.due_date, c.full_name;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_eft_reminders_due() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_eft_reminders_due() TO service_role;
+
+-- Daily at 05:00 UTC (07:00 SAST). Built from the already-scheduled
+-- overdue-1on1-digest-daily job with only the function name swapped, so the
+-- cron secret is never pasted here (same trick as 118_job_placement_email.sql).
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS pg_net;
+DO $$
+DECLARE
+  v_template TEXT;
+BEGIN
+  SELECT command INTO v_template FROM cron.job WHERE jobname = 'overdue-1on1-digest-daily';
+  IF v_template IS NULL OR position('/functions/v1/overdue-1on1-digest' in v_template) = 0 THEN
+    RAISE EXCEPTION 'overdue-1on1-digest-daily cron job not found (or its URL changed) - schedule 072 first, or write this job by hand.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'eft-payment-reminders-daily') THEN
+    PERFORM cron.unschedule('eft-payment-reminders-daily');
+  END IF;
+  PERFORM cron.schedule(
+    'eft-payment-reminders-daily',
+    '0 5 * * *',
+    replace(v_template, '/functions/v1/overdue-1on1-digest', '/functions/v1/eft-payment-reminders')
+  );
+END $$;
