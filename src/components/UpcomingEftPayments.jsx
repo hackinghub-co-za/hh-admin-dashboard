@@ -124,7 +124,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
         </button>
       </div>
       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 16px' }}>
-        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual. Members get an email reminder 3 days before each due date, and a nudge 3 days after a missed one.
+        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual. From January, members will get an email reminder 3 days before each due date, and a nudge 3 days after a missed one.
         {rows.length > 0 && <> Expected in the next 30 days: <strong style={{ color: 'var(--text-primary)' }}>{rand(dueIn30)}</strong>.</>}
       </p>
 
