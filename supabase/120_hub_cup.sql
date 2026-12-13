@@ -240,3 +240,56 @@ GRANT EXECUTE ON FUNCTION public.hub_cup_join_random() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_cup_respond_invite(BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_cup_leave() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_hub_cup_overview() TO authenticated;
+
+-- -------------------------------------------------------------------------
+-- Invite emails (2026-12-13). hub-cup-invite-email runs every 2 minutes
+-- and emails each new invitee once: who invited them, the team, and a
+-- link to accept on the Competitions tab. invite_emailed_at records the
+-- send so nobody gets the same invite twice.
+ALTER TABLE public.hub_cup_entries ADD COLUMN IF NOT EXISTS invite_emailed_at TIMESTAMP WITH TIME ZONE;
+
+-- Service role (the email cron): invites not yet emailed.
+CREATE OR REPLACE FUNCTION public.get_hub_cup_invites_to_email()
+RETURNS TABLE (season TEXT, email TEXT, invitee_name TEXT, team_name TEXT, captain_name TEXT, teammates TEXT[])
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+  SELECT e.season, e.email,
+         NULLIF(btrim(mi.full_name), ''),
+         t.name,
+         COALESCE(NULLIF(btrim(mc.full_name), ''), split_part(t.captain_email, '@', 1)),
+         ARRAY(SELECT COALESCE(NULLIF(btrim(m2.full_name), ''), split_part(o.email, '@', 1))
+               FROM public.hub_cup_entries o LEFT JOIN public.member_profiles m2 ON m2.email = o.email
+               WHERE o.team_id = t.id AND o.email <> e.email ORDER BY o.created_at)
+  FROM public.hub_cup_entries e
+  JOIN public.hub_cup_teams t ON t.id = e.team_id
+  LEFT JOIN public.member_profiles mi ON mi.email = e.email
+  LEFT JOIN public.member_profiles mc ON mc.email = t.captain_email
+  WHERE e.status = 'invited' AND e.invite_emailed_at IS NULL
+  ORDER BY e.created_at
+  LIMIT 25;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_hub_cup_invites_to_email() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_hub_cup_invites_to_email() TO service_role;
+
+-- Every 2 minutes. Built from the already-scheduled overdue-1on1-digest-daily
+-- job with only the function name swapped, so the cron secret is never
+-- pasted here (same trick as 118_job_placement_email.sql).
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS pg_net;
+DO $$
+DECLARE
+  v_template TEXT;
+BEGIN
+  SELECT command INTO v_template FROM cron.job WHERE jobname = 'overdue-1on1-digest-daily';
+  IF v_template IS NULL OR position('/functions/v1/overdue-1on1-digest' in v_template) = 0 THEN
+    RAISE EXCEPTION 'overdue-1on1-digest-daily cron job not found (or its URL changed) - schedule 072 first, or write this job by hand.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'hub-cup-invite-email-2min') THEN
+    PERFORM cron.unschedule('hub-cup-invite-email-2min');
+  END IF;
+  PERFORM cron.schedule(
+    'hub-cup-invite-email-2min',
+    '*/2 * * * *',
+    replace(v_template, '/functions/v1/overdue-1on1-digest', '/functions/v1/hub-cup-invite-email')
+  );
+END $$;
