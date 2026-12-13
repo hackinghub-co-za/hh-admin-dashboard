@@ -4775,13 +4775,15 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {myReferrals.map((r) => {
                   // Pending: no badge at all - a plain "still waiting" state
-                  // doesn't need visual weight. Joined and Reward Paid are
+                  // doesn't need visual weight. Joined and Reward Paid Out are
                   // the two states actually worth calling out.
-                  const statusBadge = r.status === 'Reward Paid'
+                  const statusBadge = r.status === 'Reward Paid Out'
                     ? { label: `R${REFERRAL_REWARD_AMOUNT} Paid`, cls: 'badge-success' }
                     : r.status === 'Joined'
                       ? { label: 'Reward Pending', cls: 'badge-warning' }
-                      : null;
+                      : r.status === 'Not Interested'
+                        ? { label: 'Not joining', cls: '' }
+                        : null;
                   return (
                     <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)', fontSize: '0.85rem' }}>
                       <span style={{ fontWeight: 600 }}>{r.name}</span>

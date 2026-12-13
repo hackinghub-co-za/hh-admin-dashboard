@@ -796,7 +796,7 @@ export const SPECIALIZATION_UNLOCK_MIN = 4;
 // modal, the referrals list, and the admin table all show the same figure
 // instead of three hardcoded "R500"s that could quietly drift apart if the
 // amount ever changes. See supabase/039_referrals.sql's status column for
-// how a referral moves from Pending -> Joined -> Reward Paid.
+// how a referral moves from Pending -> Joined -> Reward Paid Out Out (or Not Interested).
 export const REFERRAL_REWARD_AMOUNT = 500;
 
 // Standard Specialization catalogs, by roadmap_track and the category name

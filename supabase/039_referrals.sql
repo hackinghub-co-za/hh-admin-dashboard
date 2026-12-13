@@ -60,3 +60,44 @@ CREATE POLICY "admins manage referrals"
 ALTER TABLE public.referrals
   ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'Pending'
     CHECK (status IN ('Pending', 'Joined', 'Reward Paid'));
+
+-- =========================================================================
+-- STATUS OPTIONS + NEW-REFERRAL ALERTS (2026-12-13)
+-- Statuses are now Pending, Joined, Not Interested and Reward Paid Out
+-- ('Reward Paid' is renamed). Every new referral is emailed to Siya within
+-- 5 minutes by referral-alert-email (cron below); notified_at records that
+-- it was sent so nobody is emailed twice. Referrals that existed before the
+-- alert was added are marked as already notified - they're listed in the
+-- daily report instead.
+-- =========================================================================
+ALTER TABLE public.referrals DROP CONSTRAINT IF EXISTS referrals_status_check;
+UPDATE public.referrals SET status = 'Reward Paid Out' WHERE status = 'Reward Paid';
+ALTER TABLE public.referrals ADD CONSTRAINT referrals_status_check
+  CHECK (status IN ('Pending', 'Joined', 'Not Interested', 'Reward Paid Out'));
+
+ALTER TABLE public.referrals ADD COLUMN IF NOT EXISTS notified_at TIMESTAMP WITH TIME ZONE;
+UPDATE public.referrals SET notified_at = created_at
+WHERE notified_at IS NULL AND created_at < '2026-12-13 09:00:00+00';
+
+-- Every 5 minutes. Same template trick as 118_job_placement_email.sql: built
+-- from the already-scheduled overdue-1on1-digest-daily job with only the
+-- function name swapped, so the cron secret is never pasted here.
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS pg_net;
+DO $$
+DECLARE
+  v_template TEXT;
+BEGIN
+  SELECT command INTO v_template FROM cron.job WHERE jobname = 'overdue-1on1-digest-daily';
+  IF v_template IS NULL OR position('/functions/v1/overdue-1on1-digest' in v_template) = 0 THEN
+    RAISE EXCEPTION 'overdue-1on1-digest-daily cron job not found (or its URL changed) - schedule 072 first, or write this job by hand.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'referral-alert-email-5min') THEN
+    PERFORM cron.unschedule('referral-alert-email-5min');
+  END IF;
+  PERFORM cron.schedule(
+    'referral-alert-email-5min',
+    '*/5 * * * *',
+    replace(v_template, '/functions/v1/overdue-1on1-digest', '/functions/v1/referral-alert-email')
+  );
+END $$;

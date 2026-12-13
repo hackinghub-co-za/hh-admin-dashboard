@@ -307,7 +307,16 @@ BEGIN
     'pending_rooms', (SELECT (SELECT count(*) FROM public.room_completions WHERE status = 'Pending') + (SELECT count(*) FROM public.daily_room_logs WHERE status = 'Pending')),
     'pending_score_reviews', (SELECT count(*) FROM public.hub_score_review_requests WHERE status = 'Pending'),
     'merch_to_fulfil', (SELECT count(*) FROM public.merch_orders WHERE status IN ('Paid', 'Needs Review')),
-    'welcome_unsent', (SELECT count(*) FROM public.member_profiles WHERE status IN ('Active', 'Active (Permanent)') AND welcome_email_sent_at IS NULL AND onboarded_at >= now() - interval '14 days')
+    'welcome_unsent', (SELECT count(*) FROM public.member_profiles WHERE status IN ('Active', 'Active (Permanent)') AND welcome_email_sent_at IS NULL AND onboarded_at >= now() - interval '14 days'),
+    -- Refer a Friend (039_referrals.sql): new ones that day, and every one
+    -- still Pending (not yet contacted to a decision), oldest first.
+    'referrals_new', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', r.referred_name, 'by', COALESCE(NULLIF(btrim(m.full_name), ''), r.referrer_email)) ORDER BY r.created_at), '[]'::jsonb)
+      FROM public.referrals r LEFT JOIN public.member_profiles m ON m.email = lower(r.referrer_email)
+      WHERE (r.created_at AT TIME ZONE 'Africa/Johannesburg')::date = v_day),
+    'referrals_pending', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', r.referred_name, 'by', COALESCE(NULLIF(btrim(m.full_name), ''), r.referrer_email), 'days', v_today - (r.created_at AT TIME ZONE 'Africa/Johannesburg')::date) ORDER BY r.created_at), '[]'::jsonb)
+      FROM public.referrals r LEFT JOIN public.member_profiles m ON m.email = lower(r.referrer_email)
+      WHERE r.status = 'Pending'),
+    'referrals_joined_unpaid', (SELECT count(*) FROM public.referrals WHERE status = 'Joined')
   ) INTO v_result;
 
   RETURN v_result;

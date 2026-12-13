@@ -64,7 +64,7 @@ export async function fetchAllReferrals() {
   }));
 }
 
-/** Admin-only: move a referral through Pending -> Joined -> Reward Paid.
+/** Admin-only: move a referral through Pending -> Joined -> Reward Paid Out Out (or Not Interested).
  * No RPC needed - the existing "admins manage referrals" RLS policy (FOR
  * ALL, is_admin()) already covers this write, and there's no member-facing
  * path that touches status at all. */

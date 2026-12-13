@@ -122,6 +122,16 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
     }).join('; ');
     needs.push({ main: `${plural(followUps.length, 'person', 'people')} to reach out to`, sub: who, tag: chip('Reach out', followUps.some((f) => Number(f.days_overdue) > 0) ? 'red' : 'blue') });
   }
+  // Refer a Friend (039_referrals.sql): new ones yesterday, then every one still Pending.
+  const newRefs: Report[] = r.referrals_new || [];
+  if (newRefs.length) {
+    needs.push({ main: `${plural(newRefs.length, 'new referral')}`, sub: esc(newRefs.map((x) => `${x.name} (from ${x.by})`).join('; ')), tag: chip('Reach out', 'red') });
+  }
+  const pendingRefs: Report[] = (r.referrals_pending || []).filter((x: Report) => !newRefs.some((n) => n.name === x.name && n.by === x.by));
+  if (pendingRefs.length) {
+    needs.push({ main: `${plural(pendingRefs.length, 'referral')} still pending`, sub: esc(pendingRefs.map((x) => `${x.name} (from ${x.by}, ${plural(Number(x.days), 'day')})`).join('; ')), tag: chip('Follow up', pendingRefs.some((x) => Number(x.days) > 7) ? 'red' : 'amber') });
+  }
+  if (Number(r.referrals_joined_unpaid)) needs.push({ main: `${plural(r.referrals_joined_unpaid, 'referral reward')} to pay out`, sub: 'Set to Reward Paid Out once paid', tag: chip('Pay', 'amber') });
   if (Number(r.pipeline_ready)) needs.push({ main: `${r.pipeline_ready} in the pipeline are ready to join`, tag: chip('Follow up', 'blue') });
   const overdueTasks: Report[] = r.tasks_overdue || [];
   if (overdueTasks.length) {

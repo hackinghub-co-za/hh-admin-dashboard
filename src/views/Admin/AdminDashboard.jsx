@@ -1071,7 +1071,7 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
     return () => { cancelled = true; };
   }, [isMockSession, dataRefreshKey]);
 
-  // Moves a referral through Pending -> Joined -> Reward Paid. Same
+  // Moves a referral through Pending -> Joined -> Reward Paid Out (or Not Interested). Same
   // no-mock-branch precedent already established for this exact feature
   // (the section already discloses "referrals only load for a real
   // signed-in session" under Mock Admin) - handleApproveEvent doesn't
@@ -4590,7 +4590,8 @@ Pick new people to present next Sunday`;
                           >
                             <option value="Pending">Pending</option>
                             <option value="Joined">Joined</option>
-                            <option value="Reward Paid">Reward Paid</option>
+                            <option value="Not Interested">Not Interested</option>
+                            <option value="Reward Paid Out">Reward Paid Out</option>
                           </select>
                         </td>
                       </tr>
