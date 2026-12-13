@@ -25,8 +25,8 @@ import SoftSkillsGuideModal from '../../components/SoftSkillsGuideModal';
 import InterviewPlaybookGuideModal from '../../components/InterviewPlaybookGuideModal';
 import KodeKloudGuideModal from '../../components/KodeKloudGuideModal';
 import MatchmakerWheelModal from '../../components/MatchmakerWheelModal';
-import CompetitionRulesModal from '../../components/CompetitionRulesModal';
 import StudyHoursRulesModal from '../../components/StudyHoursRulesModal';
+import HubCup from '../../components/HubCup';
 import YearEndAwards from '../../components/YearEndAwards';
 import PortalTourModal from '../../components/PortalTourModal';
 import GroupedMemberDirectory from '../../components/GroupedMemberDirectory';
@@ -48,7 +48,6 @@ import { fetchResources, addResource, fetchMyResourceProgress, setResourceProgre
 import { applyProgress, parseStepLines } from '../../lib/resourceHelpers';
 import ResourceProgress from '../../components/ResourceProgress';
 import { fetchMyJobApplications, addJobApplication, updateJobApplication, deleteJobApplication } from '../../lib/jobApplicationsData';
-import { fetchCompetitionStandings, rsvpForCompetition, optOutOfCompetition, fetchCurrentCompetition } from '../../lib/competitionData';
 import { fetchStudyLeaderboard, fetchStudyWeekMinutes, joinStudyHours, optOutOfStudyHours, logStudySession } from '../../lib/studyHoursData';
 import { fetchMyRoadmap, toggleMyRoadmapItem, updateMyRoadmapItemProgress, fetchMyRoadmapTrack, fetchMyRoadmapFoundationsApproved, assignMyCoreFoundations, submitMyProjectProof, fetchMyCloudPlatform, setMyCloudPlatform } from '../../lib/roadmapData';
 import TalentOptIn from '../../components/TalentOptIn';
@@ -82,7 +81,7 @@ import { fetchWinComments, addWinComment, deleteWinComment } from '../../lib/win
 import { ONBOARDING_STEPS, STAFF_ONBOARDING_STEPS, WHATSAPP_COMMUNITY_URL, LESEDI_WHATSAPP_URL, fetchMyOnboardingSteps, markMyOnboardingStepComplete, haveIHadA1on1 } from '../../lib/onboardingData';
 import IntroBuilderModal from '../../components/IntroBuilderModal';
 import { firstNameOf, suggestFocusAreas } from '../../lib/introMessage';
-import { fetchMyRoomLogs, submitDailyRoomLog } from '../../lib/roomLogData';
+import { fetchMyRoomLogs } from '../../lib/roomLogData';
 import { LOCATIONS, QUALIFICATION_LEVELS, QUALIFICATION_STATUSES, QUALIFICATION_STUDY_YEARS, SPECIALTIES, ROADMAP_TRACKS, EMPLOYMENT_STATUSES, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, CORE_FOUNDATION_SUBTASKS, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_UNLOCK_PERCENT, ROADMAP_STALE_AFTER_DAYS, TEAM_MEMBERS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, AGES, GENDERS, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, CERT_CATALOG_BY_VENDOR, WHY_REASONS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import { isSafeUrl } from '../../lib/safeUrl';
@@ -135,7 +134,6 @@ import {
   Link,
   User,
   CheckCircle2,
-  CalendarCheck2,
   Code2,
   Globe,
   GraduationCap,
@@ -236,9 +234,6 @@ const MOCK_DIRECTORY = [];
 // shows under Mock Member for a Matchmaker preview. Not a permanent
 // restoration of MOCK_DIRECTORY's fake entries (see comment above, which
 // stays true) - remove this block once the preview's done.
-// The TryHackMe competition is paused while the Study Marathon runs
-// (Competitions tab). Its data and logging stay in place for next time.
-const SHOW_TRYHACKME_COMPETITION = false;
 
 // Study Marathon: 5 hours a week, checked from the week of 23 November
 // (eliminate_study_marathon_week, 081_study_sessions.sql).
@@ -827,7 +822,6 @@ const MOCK_ROADMAP_SUBTASKS = {
 };
 
 
-const todayISODate = () => new Date().toISOString().split('T')[0];
 
 const MOCK_ROOM_LOGS = [
   { id: 1, memberEmail: 'member@hackinghub.co.za', logDate: '2026-08-16', roomCount: 2, status: 'Approved', reviewedBy: 'siya@hackinghub.co.za', adminNote: '' },
@@ -2724,57 +2718,21 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
     }
   };
 
-  // Daily TryHackMe Room Logs - self-reported, admin-approved, feeds the
-  // Competitions leaderboard on approval (supabase/031_daily_room_logs.sql).
+  // Daily TryHackMe Room Logs (supabase/031_daily_room_logs.sql) - read-only
+  // now (the TryHackMe competition and its logging form were removed); past
+  // approved logs still count towards the dashboard and Hub Score.
   const [roomLogs, setRoomLogs] = useState(isMockSession ? MOCK_ROOM_LOGS : []);
   const [loadingRoomLogs, setLoadingRoomLogs] = useState(!isMockSession);
-  const [roomLogsError, setRoomLogsError] = useState(null);
-  const [roomCountInput, setRoomCountInput] = useState(1);
-  const [proofConfirmedInput, setProofConfirmedInput] = useState(false);
-  const [submittingRoomLog, setSubmittingRoomLog] = useState(false);
-  const [submitRoomLogError, setSubmitRoomLogError] = useState(null);
 
   useEffect(() => {
     if (isMockSession) return;
     let cancelled = false;
     fetchMyRoomLogs()
       .then((data) => !cancelled && setRoomLogs(data))
-      .catch((err) => !cancelled && setRoomLogsError(friendlyMemberErrorMessage(err)))
+      .catch(() => {})
       .finally(() => !cancelled && setLoadingRoomLogs(false));
     return () => { cancelled = true; };
   }, [isMockSession]);
-
-  const todaysRoomLog = roomLogs.find((l) => l.logDate === todayISODate());
-  // Weekday/weekend cap (031_daily_room_logs.sql) - 3 on weekdays, 2 on
-  // Sat/Sun, enforced server-side either way; this just keeps the
-  // dropdown/label from offering a count the submission would be rejected for.
-  const isWeekendToday = [0, 6].includes(new Date().getDay());
-  const maxRoomsToday = isWeekendToday ? 2 : 3;
-
-  const handleSubmitRoomLog = async (e) => {
-    e.preventDefault();
-    setSubmitRoomLogError(null);
-    if (!proofConfirmedInput) {
-      setSubmitRoomLogError('Confirm the WhatsApp proof checkbox before submitting.');
-      return;
-    }
-    setSubmittingRoomLog(true);
-    if (isMockSession) {
-      const updated = { id: todaysRoomLog?.id || Date.now(), memberEmail: user?.email, logDate: todayISODate(), roomCount: Number(roomCountInput), status: 'Pending', reviewedBy: '', adminNote: '' };
-      setRoomLogs([updated, ...roomLogs.filter((l) => l.id !== updated.id)]);
-      setSubmittingRoomLog(false);
-      return;
-    }
-    try {
-      await submitDailyRoomLog(Number(roomCountInput), true);
-      setRoomLogs(await fetchMyRoomLogs());
-      logPortalEvent('room_log_submitted').catch(() => {});
-    } catch (err) {
-      setSubmitRoomLogError(friendlyMemberErrorMessage(err));
-    } finally {
-      setSubmittingRoomLog(false);
-    }
-  };
 
   // Recent Wins - real Supabase data for a real session, local-only demo
   // state under Mock Member. Auto-rotates one at a time (same "single
@@ -3514,21 +3472,6 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
     }
   };
 
-  // Quarterly TryHackMe competition - real Supabase data for a real session
-  // (RLS scopes reads to signed-in, approved members), local mock leaderboard
-  // under Mock Member since there's no real session to persist an RSVP against.
-  const [competitionLeaderboard, setCompetitionLeaderboard] = useState(isMockSession ? MOCK_LEADERBOARD : []);
-  const [loadingStandings, setLoadingStandings] = useState(!isMockSession);
-  const [standingsError, setStandingsError] = useState(null);
-  const [rsvpingCompetition, setRsvpingCompetition] = useState(false);
-  // Drives the one-off confetti burst + leaderboard row highlight right when the
-  // member RSVPs - deliberately keyed off "just did it this session" rather than
-  // just "is my row present", so reloading the page later (row already exists
-  // from a prior session) doesn't replay the animation every time.
-  const [showRsvpConfetti, setShowRsvpConfetti] = useState(false);
-  const [justRsvpedEmail, setJustRsvpedEmail] = useState(null);
-  const [showCompetitionRules, setShowCompetitionRules] = useState(false);
-
   // Study Hours (081_study_sessions.sql) - Phase 1 of the Competitive Study
   // Mode plan: a Pomodoro timer + self-verifying session log + leaderboard,
   // shown right under the TryHackMe leaderboard. Opt-in, mirroring the
@@ -3745,157 +3688,6 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
   };
   const studyTimerDisplay = `${String(Math.floor(studySecondsLeft / 60)).padStart(2, '0')}:${String(studySecondsLeft % 60).padStart(2, '0')}`;
 
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    fetchCompetitionStandings()
-      .then((data) => !cancelled && setCompetitionLeaderboard(data))
-      .catch((err) => !cancelled && setStandingsError(friendlyMemberErrorMessage(err)))
-      .finally(() => !cancelled && setLoadingStandings(false));
-    return () => { cancelled = true; };
-  }, [isMockSession]);
-
-  // The real, currently-running competition (070_competition_seasons.sql) -
-  // title/dates/prizes, admin-settable now instead of a hardcoded object.
-  // dbCompetition starts null and FALLBACK_CURRENT_COMPETITION covers the
-  // brief gap before the fetch resolves (and Mock Member, which has no
-  // session to fetch against) so the tab never flashes empty.
-  const [dbCompetition, setDbCompetition] = useState(null);
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    fetchCurrentCompetition()
-      .then((data) => !cancelled && setDbCompetition(data))
-      .catch(() => {}); // fails open to the fallback below - not worth its own error banner
-    return () => { cancelled = true; };
-  }, [isMockSession]);
-
-  const hasRsvpedForCompetition = competitionLeaderboard.some((row) => row.email === user?.email);
-
-  const celebrateRsvp = () => {
-    setJustRsvpedEmail(user?.email);
-    setShowRsvpConfetti(true);
-    setTimeout(() => setShowRsvpConfetti(false), 1000);
-  };
-
-  // Toggles: RSVPs if the member hasn't joined yet, opts out (soft - their row
-  // and any admin-entered progress stay intact, just hidden) if they click
-  // again having already joined. Same toggle-in-place pattern as event RSVPs
-  // (handleEventRsvp above) rather than a separate control.
-  const handleCompetitionRsvp = async () => {
-    const displayName = user?.user_metadata?.full_name || user?.email || 'You';
-    const alreadyRsvped = hasRsvpedForCompetition;
-
-    if (!alreadyRsvped) celebrateRsvp();
-
-    if (isMockSession) {
-      setCompetitionLeaderboard((prev) =>
-        alreadyRsvped
-          ? prev.filter((row) => row.email !== user?.email)
-          : prev.some((row) => row.email === user?.email)
-            ? prev
-            : [...prev, { email: user?.email, member: displayName, rooms: 0, daysLogged: 0 }]
-      );
-      return;
-    }
-    setRsvpingCompetition(true);
-    setStandingsError(null);
-    try {
-      if (alreadyRsvped) {
-        await optOutOfCompetition();
-      } else {
-        await rsvpForCompetition(displayName);
-      }
-      setCompetitionLeaderboard(await fetchCompetitionStandings());
-    } catch (err) {
-      setStandingsError(friendlyMemberErrorMessage(err));
-    } finally {
-      setRsvpingCompetition(false);
-    }
-  };
-
-  // Fallback only - covers the brief gap before dbCompetition's fetch
-  // resolves, and Mock Member (no session to fetch against). Once the real
-  // fetch lands, this stops being used entirely; kept in the exact shape
-  // 070_competition_seasons.sql seeds so there's no visible difference
-  // between "fallback" and "real" on first paint.
-  const FALLBACK_CURRENT_COMPETITION = {
-    title: 'Q3 2026 Community CTF Sprint',
-    platform: 'TryHackMe',
-    startDate: '2026-08-31',
-    endDate: '2026-10-23', // last Friday of the ~8-week run
-    description: 'Complete as many rooms as you can in the HH TryHackMe team space this quarter. Standings are ranked by rooms completed — top 3 finishers win prizes. A tie for a prize-winning spot splits that combined prize money evenly among everyone tied.',
-    prizes: [
-      { place: '1st', reward: 'Any certification voucher, up to R6,000', amount: 6000 },
-      { place: '2nd', reward: 'Any certification voucher, up to R3,000', amount: 3000 },
-      { place: '3rd', reward: 'Any certification voucher, up to R1,000', amount: 1000 },
-    ],
-    eligibilityCheckpoints: [],
-  };
-  const currentCompetition = dbCompetition || FALLBACK_CURRENT_COMPETITION;
-
-  // Rand value behind each "up to" voucher tier above - only used to
-  // compute an actual split when there's a tie, e.g. 2 members tied for
-  // 1st split R6,000+R3,000 into R4,500 each; a 4-way tie for 1st still
-  // only splits the full R10,000 pool (there's no 4th prize to add) into
-  // R2,500 each, leaving nothing for anyone below them. Driven by the
-  // active competition's own prizes now, not a fixed constant, so a
-  // future competition with different prize amounts computes ties
-  // correctly without a code change.
-  const COMPETITION_PRIZE_AMOUNTS = currentCompetition.prizes.map((p) => p.amount);
-
-  // Walks the leaderboard (already sorted most-rooms-first) top to bottom,
-  // grouping consecutive equal-rooms members into tie groups and handing
-  // each group however many prize slots its size consumes, split evenly.
-  // Members with 0 rooms are never counted as "tied for a prize" just for
-  // having RSVP'd and done nothing yet. Returns a lookup keyed by
-  // email||member so the table can render each row's real prize, if any.
-  // row.eligible is only ever explicitly false when a real fetch confirmed
-  // it (competitionData.js fails open to true on any error) - undefined
-  // (mock/demo rows, which never carry the field) is treated as eligible
-  // too, same "never wrongly disqualify" bias.
-  const computeCompetitionPrizes = (sortedByRooms) => {
-    const prizeByKey = {};
-    const contenders = sortedByRooms.filter((row) => row.rooms > 0 && row.eligible !== false);
-    let slot = 0;
-    let i = 0;
-    while (i < contenders.length && slot < COMPETITION_PRIZE_AMOUNTS.length) {
-      let groupEnd = i;
-      while (groupEnd + 1 < contenders.length && contenders[groupEnd + 1].rooms === contenders[i].rooms) groupEnd++;
-      const groupSize = groupEnd - i + 1;
-      const slotsConsumed = Math.min(groupSize, COMPETITION_PRIZE_AMOUNTS.length - slot);
-      const pool = COMPETITION_PRIZE_AMOUNTS.slice(slot, slot + slotsConsumed).reduce((a, b) => a + b, 0);
-      const perPerson = pool / groupSize;
-      for (let j = i; j <= groupEnd; j++) {
-        const key = contenders[j].email || contenders[j].member;
-        prizeByKey[key] = { amount: perPerson, tied: groupSize > 1 };
-      }
-      slot += slotsConsumed;
-      i = groupEnd + 1;
-    }
-    return prizeByKey;
-  };
-  const formatPrizeAmount = (n) => `R${n.toLocaleString('en-ZA', { maximumFractionDigits: 0 })}`;
-
-  // Status and kickoff countdown are derived from today's date rather than
-  // hardcoded, so they can't drift out of sync with the actual competition dates.
-  const competitionNow = new Date();
-  const competitionStartDate = new Date(currentCompetition.startDate);
-  const competitionEndDate = new Date(currentCompetition.endDate);
-  const daysUntilCompetition = Math.ceil((competitionStartDate - competitionNow) / (1000 * 60 * 60 * 24));
-  const competitionStatus = daysUntilCompetition > 0 ? 'Upcoming' : competitionNow <= competitionEndDate ? 'Active' : 'Ended';
-  const competitionStatusBadgeClass = competitionStatus === 'Active' ? 'badge-success' : competitionStatus === 'Upcoming' ? 'badge-warning' : 'badge-danger';
-
-  // "Week X of Y" - same week numbering the eligibility checkpoints use
-  // (get_competition_prize_eligibility, 070_competition_seasons.sql: week N
-  // = start_date + N*7 days), so a checkpoint that says "by week 4" lines
-  // up with what's actually shown here. Only shown while Active - Upcoming
-  // already has its own "Kicks off in..." countdown, and Ended has no
-  // "current" week to report.
-  const competitionTotalWeeks = Math.max(1, Math.ceil((competitionEndDate - competitionStartDate) / (1000 * 60 * 60 * 24 * 7)));
-  const competitionCurrentWeek = competitionStatus === 'Active'
-    ? Math.min(competitionTotalWeeks, Math.floor((competitionNow - competitionStartDate) / (1000 * 60 * 60 * 24 * 7)) + 1)
-    : null;
 
   // Job Board — real Supabase data for a real session (RLS scopes reads to
   // signed-in, approved members). Mock Member starts empty too (no
@@ -8736,8 +8528,10 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
         <div>
           <div style={{ marginBottom: '32px' }}>
             <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Competitions</h1>
-            <p>The Study Marathon runs until Friday 18 December. From 23 November, log at least 5 hours a week to stay in. The top 3 win free merch.</p>
+            <p>The Study Marathon runs until Friday 18 December. From 23 November, log at least 5 hours a week to stay in. The top 3 win free merch. Next up, from mid-January: the Hub Cup.</p>
           </div>
+
+          <HubCup user={user} isMockSession={isMockSession} directory={directory} />
 
           <YearEndAwards isMockSession={isMockSession} />
 
@@ -9015,344 +8809,6 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             )}
           </div>
 
-
-          {/* TryHackMe competition - switched off while the Study Marathon
-              runs. Flip SHOW_TRYHACKME_COMPETITION to bring it back. */}
-          {SHOW_TRYHACKME_COMPETITION && (<>
-          <div className="glass-card" style={{ marginBottom: '32px', border: '1px solid var(--accent-cyan)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Trophy size={24} color="var(--accent-cyan)" />
-                <div>
-                  <h3 style={{ margin: 0 }}>{currentCompetition.title}</h3>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>{currentCompetition.platform}</p>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                {daysUntilCompetition > 0 && (
-                  <span className="badge badge-warning" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <CalendarCheck2 size={12} /> Kicks off in {daysUntilCompetition} day{daysUntilCompetition === 1 ? '' : 's'}
-                  </span>
-                )}
-                <span className={`badge ${competitionStatusBadgeClass}`}>{competitionStatus}</span>
-                {competitionCurrentWeek && (
-                  <span className="badge badge-success" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <CalendarDays size={12} /> Week {competitionCurrentWeek} of {competitionTotalWeeks}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-              {currentCompetition.description}
-            </p>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '16px' }}>
-              <div style={{ padding: '14px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '10px' }}>Runs</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                  <div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '2px' }}>Start</div>
-                    <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{formatDate(competitionStartDate)}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: '2px' }}>End</div>
-                    <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{formatDate(competitionEndDate)}</div>
-                  </div>
-                </div>
-              </div>
-              <div style={{ padding: '14px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '10px' }}>Prizes</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {currentCompetition.prizes.map((p) => (
-                    <div key={p.place} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '0.82rem' }}>
-                      <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>{p.place}</span>
-                      <span style={{ fontWeight: 600, textAlign: 'right' }}>{p.reward}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              {currentCompetition.eligibilityCheckpoints?.length > 0 && (
-                <div style={{ padding: '14px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '10px' }}>Stay Prize Eligible</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {currentCompetition.eligibilityCheckpoints.map((cp) => (
-                      <div key={cp.week} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '0.82rem' }}>
-                        <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>By week {cp.week}</span>
-                        <span style={{ fontWeight: 600, textAlign: 'right' }}>{cp.min_rooms}+ rooms</span>
-                      </div>
-                    ))}
-                  </div>
-                  <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '8px', marginBottom: 0 }}>
-                    Fall behind and catch up later? You're back in - this is checked against your current total, not a one-time cutoff.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <style>{`
-              @keyframes rsvp-confetti-burst {
-                0% { transform: translate(-50%, -50%) rotate(var(--angle)) translateX(0) scale(1); opacity: 1; }
-                100% { transform: translate(-50%, -50%) rotate(var(--angle)) translateX(var(--distance)) scale(0.4); opacity: 0; }
-              }
-              .rsvp-confetti {
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                width: 7px;
-                height: 7px;
-                border-radius: 2px;
-                animation: rsvp-confetti-burst 0.85s ease-out forwards;
-                animation-delay: var(--delay);
-                pointer-events: none;
-              }
-              @keyframes rsvp-row-in {
-                0% { background: rgba(var(--accent-rgb), 0.4); transform: scale(1.01); }
-                100% { background: transparent; transform: scale(1); }
-              }
-              .rsvp-row-new { animation: rsvp-row-in 1.8s ease-out; }
-            `}</style>
-
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <div style={{ position: 'relative', display: 'inline-block' }}>
-                <button
-                  className={`btn ${hasRsvpedForCompetition ? 'btn-secondary' : 'btn-primary'}`}
-                  onClick={handleCompetitionRsvp}
-                  disabled={rsvpingCompetition}
-                  title={hasRsvpedForCompetition ? "Click to opt out of the competition" : undefined}
-                  style={{ justifyContent: 'center' }}
-                >
-                  {rsvpingCompetition
-                    ? (hasRsvpedForCompetition ? 'Opting out...' : 'Joining...')
-                    : hasRsvpedForCompetition
-                      ? <><CheckCircle2 size={14} /> You're In</>
-                      : "Yes I'm In"}
-                </button>
-                {showRsvpConfetti && (
-                  <div style={{ position: 'absolute', inset: 0, overflow: 'visible' }}>
-                    {CONFETTI_PARTICLES.map((p, i) => (
-                      <span
-                        key={i}
-                        className="rsvp-confetti"
-                        style={{
-                          '--angle': `${p.angle}deg`,
-                          '--distance': `${p.distance}px`,
-                          '--delay': `${p.delay}s`,
-                          background: p.color,
-                        }}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ justifyContent: 'center' }}
-                onClick={() => setShowCompetitionRules(true)}
-              >
-                <BookOpen size={14} /> Learn More
-              </button>
-              {standingsError && <span style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>{standingsError}</span>}
-            </div>
-          </div>
-
-          {showCompetitionRules && <CompetitionRulesModal onClose={() => setShowCompetitionRules(false)} />}
-
-          <div className="glass-card" style={{ marginBottom: '32px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <Target size={20} color="var(--accent-cyan)" />
-              <h3 style={{ margin: 0 }}>Log Today's Rooms</h3>
-            </div>
-
-            {competitionStatus === 'Upcoming' ? (
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                Room logging opens once the competition kicks off{daysUntilCompetition > 0 ? ` — ${daysUntilCompetition} day${daysUntilCompetition === 1 ? '' : 's'} to go` : ''}.
-              </p>
-            ) : competitionStatus === 'Ended' ? (
-              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                This competition has ended — room logging opens again for the next one.
-              </p>
-            ) : !isMockSession && loadingRoomLogs ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Loading...</p>
-            ) : roomLogsError ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--danger)' }}>Couldn't load your room logs: {roomLogsError}</p>
-            ) : todaysRoomLog?.status === 'Approved' ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--success)', fontSize: '0.9rem' }}>
-                <CheckCircle2 size={16} /> Today's log is approved — {todaysRoomLog.roomCount} room{todaysRoomLog.roomCount === 1 ? '' : 's'}. Locked for the day.
-              </div>
-            ) : (
-              <>
-                {todaysRoomLog?.status === 'Pending' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warning)', fontSize: '0.85rem', marginBottom: '14px' }}>
-                    <Clock size={14} /> Pending review — {todaysRoomLog.roomCount} room{todaysRoomLog.roomCount === 1 ? '' : 's'} submitted today. You can still update the count below until it's reviewed.
-                  </div>
-                )}
-                {todaysRoomLog?.status === 'Rejected' && (
-                  <div style={{ padding: '10px 14px', marginBottom: '14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.08)', border: '1px solid rgba(var(--danger-rgb), 0.2)', fontSize: '0.85rem', color: 'var(--danger)' }}>
-                    Today's log was rejected{todaysRoomLog.adminNote ? `: ${todaysRoomLog.adminNote}` : '.'} Fix it and resubmit below.
-                  </div>
-                )}
-                <form onSubmit={handleSubmitRoomLog} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '0.82rem', marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                        Rooms completed today (max {maxRoomsToday}{isWeekendToday ? ' — weekend cap' : ''})
-                      </label>
-                      <select className="form-input" value={roomCountInput} onChange={(e) => setRoomCountInput(e.target.value)} style={{ width: '100px' }}>
-                        {Array.from({ length: maxRoomsToday }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-                      </select>
-                    </div>
-                    <button type="submit" className="btn btn-primary" disabled={submittingRoomLog}>
-                      {submittingRoomLog ? 'Submitting...' : todaysRoomLog ? 'Update Submission' : 'Submit for Review'}
-                    </button>
-                  </div>
-                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={proofConfirmedInput} onChange={(e) => setProofConfirmedInput(e.target.checked)} style={{ marginTop: '3px' }} />
-                    I've posted a once-view photo of each completed room in the WhatsApp group chat as proof.
-                  </label>
-                  {submitRoomLogError && <p style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>{submitRoomLogError}</p>}
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Submissions need admin approval before they count toward Rooms Completed / Days Logged below.
-                  </p>
-                </form>
-              </>
-            )}
-          </div>
-
-          <div className="glass-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h3 style={{ margin: 0 }}>Current Standings</h3>
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Updated daily</span>
-            </div>
-            {loadingStandings && <p style={{ color: 'var(--text-muted)' }}>Loading standings...</p>}
-            {!loadingStandings && competitionLeaderboard.length === 0 && (
-              <p style={{ color: 'var(--text-muted)' }}>No one's RSVP'd yet - be the first!</p>
-            )}
-            {!loadingStandings && competitionLeaderboard.length > 0 && (
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ padding: '12px', color: 'var(--text-muted)' }}>Rank</th>
-                  <th style={{ padding: '12px', color: 'var(--text-muted)' }}>Member</th>
-                  <th style={{ padding: '12px', color: 'var(--text-muted)' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Target size={13} /> Rooms Completed</span>
-                  </th>
-                  <th style={{ padding: '12px', color: 'var(--text-muted)' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><CalendarCheck2 size={13} /> Days Logged</span>
-                  </th>
-                  <th style={{ padding: '12px', color: 'var(--text-muted)' }}>Prize if it ended today</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(() => {
-                  // Rooms completed is the real ranking metric (Days Logged
-                  // is shown for context only) - ties broken by days logged
-                  // then name purely for a stable, readable row order, since
-                  // a tie on rooms always earns the same split prize
-                  // regardless of how the tied rows happen to be ordered.
-                  const sorted = [...competitionLeaderboard].sort(
-                    (a, b) => b.rooms - a.rooms || b.daysLogged - a.daysLogged || a.member.localeCompare(b.member)
-                  );
-                  const prizeByKey = computeCompetitionPrizes(sorted);
-                  // Standard "1224" competition ranking: rows tied on rooms (the
-                  // real ranking metric) share one rank number instead of the
-                  // sequential row position - the days-logged/name tiebreak above
-                  // is a stable sort order only, it was never meant to imply a
-                  // real placement difference between two members with the exact
-                  // same rooms completed. Without this, two people tied for 1st
-                  // (and literally splitting the same prize money below) used to
-                  // show as #1 gold / #2 silver, which read as a real ranking
-                  // difference that didn't exist.
-                  let rank = 0;
-                  return sorted.map((row, i) => {
-                    if (i === 0 || row.rooms !== sorted[i - 1].rooms) rank = i + 1;
-                    const prize = prizeByKey[row.email || row.member];
-                    // Medal color follows whether this row actually won a prize
-                    // (rank alone isn't enough - a member with 0 rooms should
-                    // never get a trophy just for happening to sit in row 2 of a
-                    // mostly-empty leaderboard), and always matches the prize
-                    // group's shared rank so tied winners get the same medal.
-                    const medal = !prize
-                      ? null
-                      : rank === 1
-                      ? { bg: 'var(--medal-gold-bg)', color: 'var(--medal-gold)' }
-                      : rank === 2
-                      ? { bg: 'var(--medal-silver-bg)', color: 'var(--medal-silver)' }
-                      : rank === 3
-                      ? { bg: 'var(--medal-bronze-bg)', color: 'var(--medal-bronze)' }
-                      : null;
-                    const directoryMatch = row.email ? directory.find((m) => m.email.toLowerCase() === row.email.toLowerCase()) : null;
-                    return (
-                      <tr
-                        key={row.email || row.member}
-                        className={row.email && row.email === justRsvpedEmail ? 'rsvp-row-new' : undefined}
-                        style={{
-                          borderBottom: '1px solid rgba(var(--overlay-rgb), 0.02)',
-                          background: row.eligible === false ? 'rgba(var(--danger-rgb), 0.1)' : medal?.bg,
-                        }}
-                      >
-                        <td style={{ padding: '14px 12px' }}>
-                          {medal ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: medal.color, fontWeight: 700 }}>
-                              <Trophy size={15} /> #{rank}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>#{rank}</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '14px 12px', fontWeight: 600 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <div style={{ width: '28px', height: '28px', borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                              {directoryMatch?.headshotUrl ? (
-                                <img src={directoryMatch.headshotUrl} alt={row.member} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              ) : (
-                                <User size={14} color="var(--text-muted)" />
-                              )}
-                            </div>
-                            {directoryMatch ? (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDirectoryMember(directoryMatch)}
-                                style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--accent-cyan)', textDecoration: 'underline', cursor: 'pointer' }}
-                              >
-                                {row.member}
-                              </button>
-                            ) : (
-                              <span>{row.member}</span>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ padding: '14px 12px', color: 'var(--text-secondary)' }}>
-                          {row.rooms}
-                          {row.eligible === false && (
-                            <span
-                              title="Behind the current pace checkpoint - only Approved rooms count, so log (and get them approved) with time to spare. Still behind Monday and you'll be automatically removed from the competition."
-                              style={{ marginLeft: '8px', fontSize: '0.68rem', fontWeight: 600, padding: '2px 8px', borderRadius: '9999px', background: 'rgba(var(--danger-rgb), 0.15)', border: '1px solid var(--danger)', color: 'var(--danger)' }}
-                            >
-                              Behind pace - removed Monday
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ padding: '14px 12px', fontWeight: 700, color: 'var(--accent-cyan)' }}>{row.daysLogged}</td>
-                        <td style={{ padding: '14px 12px' }}>
-                          {prize ? (
-                            <span style={{ fontWeight: 700, color: medal?.color || 'var(--text-primary)' }}>
-                              {formatPrizeAmount(prize.amount)}{prize.tied ? ' (tied)' : ''}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  });
-                })()}
-              </tbody>
-            </table>
-            )}
-          </div>
-          </>)}
 
           {/* Hub Score Leaderboard (094_hub_score_leaderboard_and_claims.sql) -
               third nested glass-card in this tab, same convention as the
