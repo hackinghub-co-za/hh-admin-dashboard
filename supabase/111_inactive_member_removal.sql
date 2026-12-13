@@ -63,10 +63,16 @@ BEGIN
   m AS (
     SELECT mp.email, NULLIF(btrim(mp.full_name), '') AS full_name, mp.status, mp.inactivity_warned_at, mp.inactivity_exempt,
       GREATEST(mp.last_login_date, (SELECT max(h.login_date) FROM public.login_history h WHERE lower(h.member_email) = mp.email)) AS last_login,
-      COALESCE(
-        GREATEST(mp.last_login_date, (SELECT max(h.login_date) FROM public.login_history h WHERE lower(h.member_email) = mp.email)),
-        mp.manual_start_date, mp.onboarded_at::date, p.created_at::date, fp.d
-      ) AS last_seen,
+      -- Holiday fresh start (2026-12-13): inactivity is only counted from
+      -- Monday 4 January 2027, so the December break never counts against
+      -- anyone. Warnings sent before then no longer lead to a removal.
+      CASE WHEN COALESCE(
+          GREATEST(mp.last_login_date, (SELECT max(h.login_date) FROM public.login_history h WHERE lower(h.member_email) = mp.email)),
+          mp.manual_start_date, mp.onboarded_at::date, p.created_at::date, fp.d) IS NULL THEN NULL
+        ELSE GREATEST(COALESCE(
+          GREATEST(mp.last_login_date, (SELECT max(h.login_date) FROM public.login_history h WHERE lower(h.member_email) = mp.email)),
+          mp.manual_start_date, mp.onboarded_at::date, p.created_at::date, fp.d), DATE '2027-01-04')
+      END AS last_seen,
       COALESCE(mp.manual_start_date, mp.onboarded_at::date, p.created_at::date, fp.d) AS joined,
       p.role, fp.last_d AS last_payment,
       (SELECT pay.plan FROM public.payfast_transactions pay WHERE lower(pay.email) = mp.email AND pay.payment_status = 'COMPLETE' ORDER BY pay.paid_at DESC LIMIT 1) AS last_plan
