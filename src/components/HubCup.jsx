@@ -5,7 +5,7 @@ import { fetchHubCupOverview, createHubCupTeam, inviteToHubCupTeam, joinHubCupRa
 // The Hub Cup (supabase/120_hub_cup.sql): a quarterly team CTF knockout.
 // Phase 1 is this teaser on the Competitions tab - what it is, a bracket
 // members can shuffle, and opt-in team building: name a team and invite
-// teammates (who must accept), or join the random pool. Teams show here. Season 1 starts mid-January 2027.
+// teammates (who must accept), or join the random pool. Teams show here. Season 1 starts Monday 18 January 2027.
 
 const NAVY = '#12132b';
 const NAVY_2 = '#1b1d3f';
@@ -28,12 +28,13 @@ const STEPS = [
 ];
 
 const SEASON = [
-  { week: 'Week 1', what: 'Sign-ups open' },
-  { week: 'Week 2', what: 'Teams confirmed, live draw, practice challenge' },
-  { week: 'Week 3', what: 'Round of 16', when: 'Wed 19:00–20:30' },
-  { week: 'Week 4', what: 'Quarter-finals', when: 'Wed 19:00–20:30' },
-  { week: 'Week 5', what: 'Semi-finals', when: 'Wed 19:00–21:00' },
-  { week: 'Week 6', what: 'Live final', when: 'Wed 19:00–22:00', final: true },
+  { week: 'Now – 17 Jan', what: 'Opt in and form your team' },
+  { week: 'Mon 18 Jan', what: 'Teams locked, live random draw' },
+  { week: 'Wed 20 Jan', what: 'Practice challenge', when: '19:00–20:30' },
+  { week: 'Wed 27 Jan', what: 'Round of 16', when: '19:00–20:30' },
+  { week: 'Wed 3 Feb', what: 'Quarter-finals', when: '19:00–20:30' },
+  { week: 'Wed 10 Feb', what: 'Semi-finals', when: '19:00–21:00' },
+  { week: 'Wed 17 Feb', what: 'Live final', when: '19:00–22:00', final: true },
 ];
 
 const RULES = [
@@ -171,7 +172,7 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '28px', alignItems: 'center' }}>
           <div>
             <span style={{ display: 'inline-block', background: 'rgba(94,227,122,0.15)', color: GREEN, border: `1px solid ${GREEN}`, borderRadius: '999px', padding: '4px 12px', fontSize: '0.75rem', fontWeight: 700 }}>
-              Coming mid-January 2027
+              Starts Monday 18 January 2027
             </span>
             <h2 style={{ fontSize: 'clamp(2rem, 5vw, 2.8rem)', fontWeight: 800, margin: '14px 0 0', lineHeight: 1.05, color: '#fff' }}>
               The Hub <span style={{ color: GREEN }}>Cup</span>
@@ -373,8 +374,8 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
           </div>
         </div>
 
-        <h3 style={{ margin: '24px 0 4px', display: 'flex', alignItems: 'center', gap: '8px' }}><CalendarDays size={18} color="var(--accent-cyan)" /> Season 1, from mid-January</h3>
-        <p style={{ margin: '0 0 12px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Six weeks, one round each Wednesday evening. Every match in a round plays at the same time. Then a new season every quarter.</p>
+        <h3 style={{ margin: '24px 0 4px', display: 'flex', alignItems: 'center', gap: '8px' }}><CalendarDays size={18} color="var(--accent-cyan)" /> Season 1, from 18 January</h3>
+        <p style={{ margin: '0 0 12px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Teams lock and the draw happens on Monday 18 January. Then one round each Wednesday evening, with every match in a round playing at the same time. A new season every quarter after that.</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' }}>
           {SEASON.map((s) => (
             <div key={s.week} style={{ ...card, padding: '12px', ...(s.final ? { background: NAVY, borderColor: GREEN, color: '#eef0f8' } : {}) }}>
@@ -389,7 +390,7 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
         <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.88rem', color: 'var(--text-secondary)', display: 'grid', gap: '6px' }}>
           {RULES.map((r) => <li key={r}>{r}</li>)}
         </ul>
-        <p style={{ margin: '14px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Free for every Hacking Hub member. Full sign-ups and team building open in the portal in January.</p>
+        <p style={{ margin: '14px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Free for every Hacking Hub member. Opt in above any time before Sunday 17 January.</p>
       </div>
     </div>
   );

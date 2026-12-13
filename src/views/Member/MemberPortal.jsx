@@ -8528,7 +8528,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
         <div>
           <div style={{ marginBottom: '32px' }}>
             <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Competitions</h1>
-            <p>The Study Marathon runs until Friday 18 December. From 23 November, log at least 5 hours a week to stay in. The top 3 win free merch. Next up, from mid-January: the Hub Cup.</p>
+            <p>The Study Marathon runs until Friday 18 December. From 23 November, log at least 5 hours a week to stay in. The top 3 win free merch. Next up, from Monday 18 January: the Hub Cup.</p>
           </div>
 
           <HubCup user={user} isMockSession={isMockSession} directory={directory} />

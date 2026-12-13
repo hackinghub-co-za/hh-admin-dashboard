@@ -4,7 +4,7 @@
 -- The Hub Cup is a quarterly team capture-the-flag knockout tournament:
 -- teams of 2 to 4, a random round 1 draw, one challenge per round played
 -- on a fixed Wednesday evening, R6,000 for the champions. Season 1 starts
--- mid-January 2027.
+-- Monday 18 January 2027 (teams lock and the draw happens that day).
 --
 -- Phase 1: opt-in team building on the Competitions tab. A member opts in
 -- one of two ways:
