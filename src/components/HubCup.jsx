@@ -53,6 +53,78 @@ const shuffle = (list) => {
   return a;
 };
 
+const initials = (name) => (name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+const safeImg = (url) => (typeof url === 'string' && /^https:\/\//i.test(url) ? url : '');
+
+function Avatar({ name, url, size = 32 }) {
+  const src = safeImg(url);
+  const box = { width: size, height: size, borderRadius: '50%', flex: 'none', objectFit: 'cover' };
+  return src
+    ? <img src={src} alt="" style={box} />
+    : <span aria-hidden="true" style={{ ...box, display: 'grid', placeItems: 'center', background: '#2c2f57', color: GREEN, fontWeight: 800, fontSize: size * 0.38 }}>{initials(name)}</span>;
+}
+
+// Search box with a dropdown of matching members: headshot, name and email.
+function MemberSearch({ id, options, placeholder, onPick, style }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const term = q.trim().toLowerCase();
+  const matches = term
+    ? options.filter((d) => (d.fullName || '').toLowerCase().includes(term) || d.email.toLowerCase().includes(term)).slice(0, 8)
+    : [];
+  const choose = (d) => { onPick(d); setQ(''); setOpen(false); setActive(0); };
+  const onKey = (e) => {
+    if (!matches.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + matches.length) % matches.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(matches[active] || matches[0]); }
+    else if (e.key === 'Escape') setOpen(false);
+  };
+  return (
+    <div style={{ position: 'relative', ...style }}>
+      <input
+        id={id}
+        role="combobox"
+        aria-expanded={open && matches.length > 0}
+        aria-controls={`${id}-list`}
+        autoComplete="off"
+        placeholder={placeholder}
+        value={q}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKey}
+        style={{ width: '100%', minHeight: '44px', padding: '10px 12px', borderRadius: '10px', border: '1px solid #33376a', background: '#20234a', color: '#eef0f8', fontSize: '16px' }}
+      />
+      {open && term && (
+        <div id={`${id}-list`} role="listbox" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: 'calc(100% + 4px)', background: NAVY_2, border: '1px solid #33376a', borderRadius: '10px', boxShadow: '0 12px 28px rgba(0,0,0,0.35)', maxHeight: '320px', overflowY: 'auto' }}>
+          {matches.length === 0 ? (
+            <div style={{ padding: '12px', fontSize: '0.85rem', color: '#a9aecb' }}>No available members match "{q}".</div>
+          ) : matches.map((d, i) => (
+            <button
+              key={d.email}
+              type="button"
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(d)}
+              onMouseEnter={() => setActive(i)}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', minHeight: '48px', border: 'none', background: i === active ? '#2c2f57' : 'transparent', color: '#eef0f8', cursor: 'pointer', textAlign: 'left' }}
+            >
+              <Avatar name={d.fullName || d.email} url={d.headshotUrl} />
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: 'block', fontWeight: 700, fontSize: '0.9rem' }}>{d.fullName || d.email}</span>
+                <span style={{ display: 'block', fontSize: '0.75rem', color: '#a9aecb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.email}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Match({ top, bottom, final }) {
   const row = (name) => (
     <div style={{ padding: '5px 9px', fontSize: '0.74rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: name ? '#dfe2f3' : '#7d82a8' }}>
@@ -102,7 +174,6 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
   const [flow, setFlow] = useState(null); // null | 'team'
   const [teamName, setTeamName] = useState('');
   const [mates, setMates] = useState([]); // [{ email, name }]
-  const [mateQuery, setMateQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const email = (user?.email || '').toLowerCase();
@@ -137,14 +208,11 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
     }
   };
 
-  const onMateQuery = (value) => {
-    setMateQuery(value);
-    const hit = pickable.find((d) => `${d.fullName || d.email} (${d.email})` === value);
-    if (hit && mates.length < 3) {
-      setMates([...mates, { email: hit.email.toLowerCase(), name: hit.fullName || hit.email }]);
-      setMateQuery('');
-    }
+  const addMate = (d) => {
+    if (mates.length >= 3) return;
+    setMates([...mates, { email: d.email.toLowerCase(), name: d.fullName || d.email, headshotUrl: d.headshotUrl }]);
   };
+  const headshotOf = (mail) => directory.find((d) => d.email?.toLowerCase() === mail.toLowerCase())?.headshotUrl;
 
   const createTeam = async (e) => {
     e.preventDefault();
@@ -221,17 +289,13 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
               <div>
                 <label htmlFor="hubcup-mates" style={{ display: 'block', fontSize: '0.8rem', color: '#a9aecb', marginBottom: '4px' }}>Teammates (1 to 3)</label>
                 {mates.length < 3 && (
-                  <>
-                    <input id="hubcup-mates" style={input} list="hubcup-mate-list" placeholder="Search members by name" value={mateQuery} onChange={(e) => onMateQuery(e.target.value)} />
-                    <datalist id="hubcup-mate-list">
-                      {pickable.map((d) => <option key={d.email} value={`${d.fullName || d.email} (${d.email})`} />)}
-                    </datalist>
-                  </>
+                  <MemberSearch id="hubcup-mates" options={pickable} placeholder="Search members by name" onPick={addMate} />
                 )}
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
                   {mates.map((m) => (
-                    <span key={m.email} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(94,227,122,0.15)', color: '#eef0f8', borderRadius: '999px', padding: '4px 6px 4px 12px', fontSize: '0.82rem' }}>
-                      {m.name}
+                    <span key={m.email} title={m.email} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(94,227,122,0.15)', color: '#eef0f8', borderRadius: '999px', padding: '4px 6px 4px 4px', fontSize: '0.82rem' }}>
+                      <Avatar name={m.name} url={m.headshotUrl} size={28} />
+                      <span><strong>{m.name}</strong> <span style={{ color: '#a9aecb' }}>{m.email}</span></span>
                       <button type="button" aria-label={`Remove ${m.name}`} onClick={() => setMates(mates.filter((x) => x.email !== m.email))} style={{ background: 'none', border: 'none', color: '#a9aecb', cursor: 'pointer', display: 'grid', placeItems: 'center', width: '28px', height: '28px' }}><X size={14} /></button>
                     </span>
                   ))}
@@ -264,17 +328,7 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <span style={{ color: '#fff' }}><Check size={16} color={GREEN} style={{ verticalAlign: '-3px' }} /> You're on <strong style={{ color: GREEN }}>{myTeam.name}</strong>{me.captain ? ' (captain)' : ''}.</span>
               {me.captain && (myTeam.members || []).length < 4 && (
-                <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-                  <input aria-label="Invite another teammate" style={{ ...input, width: '240px' }} list="hubcup-mate-list" placeholder="Invite another teammate" value={mateQuery}
-                    onChange={(e) => {
-                      const v = e.target.value; setMateQuery(v);
-                      const hit = pickable.find((d) => `${d.fullName || d.email} (${d.email})` === v);
-                      if (hit) { setMateQuery(''); run(() => inviteToHubCupTeam(hit.email)); }
-                    }} />
-                  <datalist id="hubcup-mate-list">
-                    {pickable.map((d) => <option key={d.email} value={`${d.fullName || d.email} (${d.email})`} />)}
-                  </datalist>
-                </span>
+                <MemberSearch id="hubcup-invite" options={pickable} placeholder="Invite another teammate" onPick={(d) => run(() => inviteToHubCupTeam(d.email))} style={{ width: '280px', maxWidth: '100%' }} />
               )}
               <button type="button" style={btn(false)} disabled={saving} onClick={leave}>{me.captain ? 'Disband team' : 'Leave team'}</button>
             </div>
@@ -306,9 +360,10 @@ export default function HubCup({ user, isMockSession = false, directory = [] }) 
                   </div>
                   <div style={{ display: 'grid', gap: '4px' }}>
                     {(t.members || []).map((m) => (
-                      <div key={m.email} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', color: m.status === 'confirmed' ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-                        {m.email === t.captain ? <Crown size={13} color="var(--warning)" /> : m.status === 'confirmed' ? <Check size={13} color="var(--accent-cyan)" /> : <UserPlus size={13} />}
-                        {m.name}{m.status === 'invited' ? ' (invited)' : ''}
+                      <div key={m.email} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', color: m.status === 'confirmed' ? 'var(--text-primary)' : 'var(--text-muted)', opacity: m.status === 'confirmed' ? 1 : 0.75 }}>
+                        <Avatar name={m.name} url={headshotOf(m.email)} size={26} />
+                        <span style={{ flex: 1, minWidth: 0 }}>{m.name}{m.status === 'invited' ? ' (invited)' : ''}</span>
+                        {m.email === t.captain ? <Crown size={13} color="var(--warning)" aria-label="Captain" /> : m.status === 'confirmed' ? <Check size={13} color="var(--accent-cyan)" /> : <UserPlus size={13} />}
                       </div>
                     ))}
                   </div>
