@@ -855,3 +855,78 @@ UPDATE public.member_profiles SET roadmap_track = 'Cybersecurity Analyst' WHERE 
 UPDATE public.member_profiles SET specialty = 'Cybersecurity Analyst' WHERE specialty = 'SOC';
 UPDATE public.roadmap_items SET category = 'Cybersecurity Analyst' WHERE phase = 'Specialization' AND category = 'SOC';
 UPDATE public.roadmap_items SET category = 'Cybersecurity Analyst Projects' WHERE phase = 'Projects' AND category = 'SOC Projects';
+
+-- =========================================================================
+-- ASSIGN CORE FOUNDATIONS ON JOINING (2026-12-14) - the founder wants
+-- every new member to have the standard 7 Core Foundations items from the
+-- moment they join, not only after they finish the Getting Started
+-- checklist. A member "joins" when their member_profiles row is created
+-- (grant_member_portal_access from the PayFast webhook or an admin EFT, or
+-- an admin adding them by hand), or when a Left member comes back (status
+-- moves off 'Left'). Staff accounts (@hackinghub.co.za) and members on the
+-- roadmap exclusion list are skipped. Same catalog and the same
+-- only-add-missing-titles guard as assign_my_core_foundations() above,
+-- which stays as a harmless fallback.
+-- =========================================================================
+
+CREATE OR REPLACE FUNCTION public._assign_core_foundations(p_email TEXT)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(trim(p_email));
+  v_next_sort INT;
+  v_inserted INT;
+BEGIN
+  IF v_email IS NULL OR v_email LIKE '%@hackinghub.co.za'
+     OR EXISTS (SELECT 1 FROM public.roadmap_excluded_members WHERE member_email = v_email) THEN
+    RETURN 0;
+  END IF;
+
+  SELECT COALESCE(MAX(sort_order), 0) INTO v_next_sort
+  FROM public.roadmap_items WHERE member_email = v_email;
+
+  INSERT INTO public.roadmap_items (member_email, phase, category, title, detail, sort_order)
+  SELECT v_email, 'Core Foundations', 'Certifications', c.title, NULLIF(c.detail, ''),
+         v_next_sort + (c.ord * 10)
+  FROM (VALUES
+    ('Immersive Labs', '20 collections', 2),
+    ('TryHackMe Pre-Security', '', 3),
+    ('TryHackMe Cyber 101', '', 4),
+    ('AZ-900', '', 5),
+    ('AI-901', '', 6),
+    ('SC-900', '', 7),
+    ('CompTIA Security+', '', 8)
+  ) AS c(title, detail, ord)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.roadmap_items ri
+    WHERE ri.member_email = v_email
+      AND ri.phase = 'Core Foundations'
+      AND ri.category = 'Certifications'
+      AND ri.title = c.title
+  );
+
+  GET DIAGNOSTICS v_inserted = ROW_COUNT;
+  RETURN v_inserted;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public._assign_core_foundations(TEXT) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.assign_core_foundations_on_join()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF NEW.status IS DISTINCT FROM 'Left'
+     AND (TG_OP = 'INSERT' OR OLD.status = 'Left') THEN
+    PERFORM public._assign_core_foundations(NEW.email);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.assign_core_foundations_on_join() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS assign_core_foundations_on_join ON public.member_profiles;
+CREATE TRIGGER assign_core_foundations_on_join
+  AFTER INSERT OR UPDATE OF status ON public.member_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.assign_core_foundations_on_join();
