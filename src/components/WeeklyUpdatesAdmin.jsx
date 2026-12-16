@@ -106,7 +106,7 @@ export default function WeeklyUpdatesAdmin({ isMockSession, user }) {
         <h1 style={{ fontSize: '2rem', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
           <CalendarCheck size={28} color="var(--accent-cyan)" /> Weekly Updates
         </h1>
-        <p>Every week, from Sunday, active members answer four questions before the portal opens. Only you can see these answers.</p>
+        <p>Every week, from Sunday, active members answer four questions before the portal opens. Only you and the community managers can see these answers.</p>
         {isMockSession && <p style={{ fontSize: '0.8rem', color: 'var(--warning)', marginTop: '8px' }}>Mock Admin: these members are invented, to show how the screen works.</p>}
       </div>
 

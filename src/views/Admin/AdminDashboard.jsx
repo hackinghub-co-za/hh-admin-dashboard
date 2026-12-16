@@ -4361,10 +4361,11 @@ Pick new people to present next Sunday`;
       // Live vote totals and reasons: founder only.
       return isFounder ? <YearEndAwardsAdmin isMockSession={isMockSession} /> : null;
 
-    // Accountability: check-ins and, for the founder, Weekly Updates
-    // (which used to be its own sidebar tab).
+    // Accountability: check-ins and Weekly Updates (which used to be its own
+    // sidebar tab). Weekly updates: founder and community managers.
     case 'accountability': {
-      const accountabilitySubTabs = isFounder && (
+      const canSeeWeeklyUpdates = isFounder || role === 'community_manager';
+      const accountabilitySubTabs = canSeeWeeklyUpdates && (
         <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
           {[['checkins', 'Check-ins'], ['weekly', 'Weekly updates']].map(([id, label]) => (
             <button key={id} type="button" onClick={() => setAccountabilitySubTab(id)} className={`btn ${accountabilitySubTab === id ? 'btn-primary' : 'btn-secondary'}`} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
@@ -4376,8 +4377,8 @@ Pick new people to present next Sunday`;
       return (
         <div>
           {accountabilitySubTabs}
-          {isFounder && accountabilitySubTab === 'weekly'
-            // Blockers can be personal: founder only (get_weekly_updates() checks too).
+          {canSeeWeeklyUpdates && accountabilitySubTab === 'weekly'
+            // Blockers can be personal: founder and community managers only (get_weekly_updates() checks too).
             ? <WeeklyUpdatesAdmin isMockSession={isMockSession} user={user} />
             : <AccountabilityCheckins isMockSession={isMockSession} user={user} />}
         </div>

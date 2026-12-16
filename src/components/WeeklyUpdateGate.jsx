@@ -89,7 +89,7 @@ export default function WeeklyUpdateGate({ user, weekEnding, onDone, onLogout })
         <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '4px 8px', whiteSpace: 'nowrap' }}>{weekLabel(weekEnding)}</span>
       </div>
       <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-        A quick look back and a plan for the week ahead. Siya reads every update, and only Siya sees them.
+        A quick look back and a plan for the week ahead. Siya and the community managers read every update. Other members never see them.
       </p>
 
       {QUESTIONS.map((q) => {

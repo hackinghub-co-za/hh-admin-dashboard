@@ -18,9 +18,10 @@
 -- staff (admin, community manager, mentor role) or inactivity_exempt
 -- members (the mentors who aren't a role).
 --
--- Answers can be personal (blockers), so they are founder-only: members
--- reach the table only through the two "my" RPCs, and get_weekly_updates()
--- checks is_admin().
+-- Answers can be personal (blockers), so only staff who support members
+-- read them: the founder and community managers (widened from founder-only
+-- on 2026-12-16). Members reach the table only through the two "my" RPCs,
+-- and get_weekly_updates() checks is_admin() or is_community_manager().
 
 CREATE TABLE IF NOT EXISTS public.weekly_updates (
   id BIGSERIAL PRIMARY KEY,
@@ -39,7 +40,7 @@ ALTER TABLE public.weekly_updates ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "admins read weekly updates" ON public.weekly_updates;
 CREATE POLICY "admins read weekly updates"
   ON public.weekly_updates FOR SELECT
-  USING (public.is_admin(auth.uid()));
+  USING (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid()));
 
 -- The Sunday on or before a SAST date.
 CREATE OR REPLACE FUNCTION public._week_ending(p_day DATE)
@@ -151,8 +152,8 @@ AS $$
 DECLARE
   v_week DATE := public._week_ending(COALESCE(p_week_ending, public._sast_today()));
 BEGIN
-  IF NOT public.is_admin(auth.uid()) THEN
-    RAISE EXCEPTION 'Admins only.';
+  IF NOT (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid())) THEN
+    RAISE EXCEPTION 'Staff only.';
   END IF;
   RETURN (
     WITH eligible AS (
