@@ -4511,6 +4511,19 @@ Pick new people to present next Sunday`;
         .filter(({ member, doneCount }) => doneCount >= SPECIALIZATION_UNLOCK_MIN && !member.profile?.roadmapFoundationsApproved)
         .sort((a, b) => b.doneCount - a.doneCount);
 
+      // Headshot when the member has one (https only), else their initials.
+      const roadmapAvatar = (m, size) => {
+        const url = m?.profile?.headshotUrl;
+        const box = { width: size, height: size, borderRadius: '50%', flexShrink: 0 };
+        if (typeof url === 'string' && /^https:\/\//i.test(url)) {
+          return <img src={url} alt="" style={{ ...box, objectFit: 'cover', background: 'var(--bg-tertiary)' }} />;
+        }
+        return (
+          <span aria-hidden="true" style={{ ...box, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: size >= 40 ? '1rem' : '0.72rem', fontWeight: 700, background: 'rgba(var(--accent-rgb), 0.12)', color: 'var(--accent-cyan)' }}>
+            {(m?.member || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
+          </span>
+        );
+      };
       const awaitingEmails = new Set(awaitingApprovalMembers.map(({ member }) => member.email.toLowerCase()));
       const listedRoadmapRoster = roadmapQuickFilter === 'approval'
         ? filteredRoadmapRoster.filter((m) => awaitingEmails.has(m.email.toLowerCase()))
@@ -4677,9 +4690,7 @@ Pick new people to present next Sunday`;
                         background: selected ? 'rgba(var(--accent-rgb), 0.08)' : 'transparent',
                       }}
                     >
-                      <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(var(--accent-rgb), 0.12)', color: 'var(--accent-cyan)' }}>
-                        {(m.member || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
-                      </span>
+                      {roadmapAvatar(m, 32)}
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontSize: '0.85rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.member}</span>
@@ -4713,9 +4724,7 @@ Pick new people to present next Sunday`;
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                      <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: 700, background: 'rgba(var(--accent-rgb), 0.12)', color: 'var(--accent-cyan)' }}>
-                        {(roadmapSelected.member || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
-                      </span>
+                      {roadmapAvatar(roadmapSelected, 48)}
                       <div>
                         <h3 style={{ fontSize: '1.25rem', margin: 0 }}>{roadmapSelected.member}</h3>
                         <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>{roadmapSelected.email}</p>
