@@ -34,7 +34,6 @@ import {
   Kanban,
   UserCheck,
   UserPlus,
-  CalendarCheck,
   Hourglass,
   BriefcaseBusiness,
 } from 'lucide-react';
@@ -438,8 +437,7 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
         { id: 'careerservices', label: 'Career Services', icon: BriefcaseBusiness },
         { id: 'awards', label: 'Year-End Awards', icon: Trophy },
         { id: 'roadmaps', label: 'Roadmaps', icon: Milestone },
-        { id: 'accountability', label: 'Accountability Check-ins', icon: UserCheck },
-        { id: 'weeklyupdates', label: 'Weekly Updates', icon: CalendarCheck },
+        { id: 'accountability', label: 'Accountability', icon: UserCheck },
         { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
         { id: 'hubcup', label: 'Hub Cup', icon: Trophy },
         { id: 'labreviews', label: 'Lab Reviews', icon: FlaskConical },
@@ -459,7 +457,7 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
     ? [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'tasks', label: 'Tasks', icon: ListTodo },
-        { id: 'accountability', label: 'Accountability Check-ins', icon: UserCheck },
+        { id: 'accountability', label: 'Accountability', icon: UserCheck },
         { id: 'newmembers', label: 'New members', icon: UserPlus },
         { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
         { id: 'hubcup', label: 'Hub Cup', icon: Trophy },

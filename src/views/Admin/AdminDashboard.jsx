@@ -210,6 +210,7 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   const [roadmapTrackFilter, setRoadmapTrackFilter] = useState('All');
   // Roadmaps member list quick filter: all | approval | quiet | notrack.
   const [roadmapQuickFilter, setRoadmapQuickFilter] = useState('all');
+  const [accountabilitySubTab, setAccountabilitySubTab] = useState('checkins');
   const [roadmapItems, setRoadmapItems] = useState([]);
   const [loadingRoadmapItems, setLoadingRoadmapItems] = useState(false);
   const [roadmapItemsError, setRoadmapItemsError] = useState(null);
@@ -4360,18 +4361,34 @@ Pick new people to present next Sunday`;
       // Live vote totals and reasons: founder only.
       return isFounder ? <YearEndAwardsAdmin isMockSession={isMockSession} /> : null;
 
-    case 'accountability':
-      return <AccountabilityCheckins isMockSession={isMockSession} user={user} />;
+    // Accountability: check-ins and, for the founder, Weekly Updates
+    // (which used to be its own sidebar tab).
+    case 'accountability': {
+      const accountabilitySubTabs = isFounder && (
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+          {[['checkins', 'Check-ins'], ['weekly', 'Weekly updates']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setAccountabilitySubTab(id)} className={`btn ${accountabilitySubTab === id ? 'btn-primary' : 'btn-secondary'}`} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      );
+      return (
+        <div>
+          {accountabilitySubTabs}
+          {isFounder && accountabilitySubTab === 'weekly'
+            // Blockers can be personal: founder only (get_weekly_updates() checks too).
+            ? <WeeklyUpdatesAdmin isMockSession={isMockSession} user={user} />
+            : <AccountabilityCheckins isMockSession={isMockSession} user={user} />}
+        </div>
+      );
+    }
 
     case 'newmembers':
       return <NewMembersOnboarding isMockSession={isMockSession} />;
 
     case 'labreviews':
       return <LabReviews isMockSession={isMockSession} user={user} />;
-
-    case 'weeklyupdates':
-      // Blockers can be personal: founder only (get_weekly_updates() checks too).
-      return isFounder ? <WeeklyUpdatesAdmin isMockSession={isMockSession} user={user} /> : null;
 
     case 'tasks':
       return <TaskBoard isMockSession={isMockSession} user={user} isAdmin={isFounder} focus={taskFocus} onFocusConsumed={onTaskFocusConsumed} />;
