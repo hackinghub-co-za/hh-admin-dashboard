@@ -375,3 +375,173 @@ BEGIN
     replace(v_template, '/functions/v1/overdue-1on1-digest', '/functions/v1/eft-payment-reminders')
   );
 END $$;
+
+-- =========================================================================
+-- PAUSE PORTAL ACCESS WHEN A PLAN PAYMENT IS 3+ DAYS LATE (2026-12-16)
+-- =========================================================================
+-- A member on a payment plan whose last due date passed 3 or more days ago
+-- with no payment (the same "overdue" rule as the Payment Plans card) has
+-- their portal access paused: payment_blocked_at is set, and
+-- is_member_allowed() below turns them away (the portal shows them why).
+-- Access comes back by itself the moment a payment is recorded, PayFast or
+-- EFT: the triggers below re-check that member straight away. Editing or
+-- removing their plan re-checks them too.
+--
+-- Switched on and off with payment_block_settings.enabled (the Payment Plans
+-- card has the toggle). Off clears every pause. Staff are never paused.
+ALTER TABLE public.member_profiles ADD COLUMN IF NOT EXISTS payment_blocked_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.member_profiles ADD COLUMN IF NOT EXISTS payment_blocked_due DATE;
+
+CREATE TABLE IF NOT EXISTS public.payment_block_settings (
+  id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+  enabled BOOLEAN NOT NULL DEFAULT false,
+  days_late INTEGER NOT NULL DEFAULT 3 CHECK (days_late >= 1),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
+);
+INSERT INTO public.payment_block_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.payment_block_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins read payment block settings" ON public.payment_block_settings;
+CREATE POLICY "admins read payment block settings" ON public.payment_block_settings
+  FOR SELECT USING (public.is_admin(auth.uid()));
+
+-- Pause or un-pause one member to match their plan as of today.
+CREATE OR REPLACE FUNCTION public._refresh_payment_block(p_email TEXT)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(btrim(p_email));
+  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
+  v_on BOOLEAN;
+  v_days INTEGER;
+  v_missed DATE;
+BEGIN
+  IF v_email IS NULL OR v_email LIKE '%@hackinghub.co.za' THEN RETURN; END IF;
+  SELECT enabled, days_late INTO v_on, v_days FROM public.payment_block_settings WHERE id;
+  IF COALESCE(v_on, false) THEN
+    SELECT s.missed_due INTO v_missed
+    FROM public._eft_plan_schedule(v_today) s
+    WHERE s.email = v_email AND s.overdue AND s.amount_due > 0 AND v_today - s.missed_due >= v_days;
+  END IF;
+  IF v_missed IS NOT NULL THEN
+    UPDATE public.member_profiles
+    SET payment_blocked_at = COALESCE(payment_blocked_at, timezone('utc'::text, now())), payment_blocked_due = v_missed
+    WHERE email = v_email AND (payment_blocked_at IS NULL OR payment_blocked_due IS DISTINCT FROM v_missed);
+  ELSE
+    UPDATE public.member_profiles SET payment_blocked_at = NULL, payment_blocked_due = NULL
+    WHERE email = v_email AND payment_blocked_at IS NOT NULL;
+  END IF;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public._refresh_payment_block(TEXT) FROM PUBLIC, anon, authenticated;
+
+-- Everyone on a plan, plus anyone paused now (their plan may be gone).
+-- Run daily by the payment-blocks-daily cron, and after the switch flips.
+CREATE OR REPLACE FUNCTION public.apply_payment_blocks()
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT;
+BEGIN
+  IF auth.role() = 'authenticated' AND NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Not allowed';
+  END IF;
+  FOR v_email IN
+    SELECT email FROM public.eft_payment_plans
+    UNION SELECT email FROM public.member_profiles WHERE payment_blocked_at IS NOT NULL
+  LOOP
+    PERFORM public._refresh_payment_block(v_email);
+  END LOOP;
+  RETURN (SELECT count(*) FROM public.member_profiles WHERE payment_blocked_at IS NOT NULL)::int;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.apply_payment_blocks() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.apply_payment_blocks() TO authenticated;
+
+-- Admin: the toggle on the Payment Plans card. Applies straight away.
+CREATE OR REPLACE FUNCTION public.set_payment_blocking(p_enabled BOOLEAN)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF auth.role() = 'authenticated' AND NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Only admins can change this.';
+  END IF;
+  UPDATE public.payment_block_settings SET enabled = COALESCE(p_enabled, false), updated_at = timezone('utc'::text, now()) WHERE id;
+  RETURN public.apply_payment_blocks();
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.set_payment_blocking(BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_payment_blocking(BOOLEAN) TO authenticated;
+
+-- Re-check a member the moment a payment or their plan changes.
+CREATE OR REPLACE FUNCTION public._trigger_refresh_payment_block()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  PERFORM public._refresh_payment_block(CASE WHEN TG_OP = 'DELETE' THEN OLD.email ELSE NEW.email END);
+  IF TG_OP = 'UPDATE' AND lower(OLD.email) IS DISTINCT FROM lower(NEW.email) THEN
+    PERFORM public._refresh_payment_block(OLD.email);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public._trigger_refresh_payment_block() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS refresh_payment_block_on_eft ON public.eft_payments;
+CREATE TRIGGER refresh_payment_block_on_eft
+  AFTER INSERT OR UPDATE OR DELETE ON public.eft_payments
+  FOR EACH ROW EXECUTE FUNCTION public._trigger_refresh_payment_block();
+DROP TRIGGER IF EXISTS refresh_payment_block_on_payfast ON public.payfast_transactions;
+CREATE TRIGGER refresh_payment_block_on_payfast
+  AFTER INSERT OR UPDATE OR DELETE ON public.payfast_transactions
+  FOR EACH ROW EXECUTE FUNCTION public._trigger_refresh_payment_block();
+DROP TRIGGER IF EXISTS refresh_payment_block_on_plan ON public.eft_payment_plans;
+CREATE TRIGGER refresh_payment_block_on_plan
+  AFTER INSERT OR UPDATE OR DELETE ON public.eft_payment_plans
+  FOR EACH ROW EXECUTE FUNCTION public._trigger_refresh_payment_block();
+
+-- The access check (first written in 004_member_access_control.sql), now
+-- also turning away a member whose access is paused for a late payment.
+CREATE OR REPLACE FUNCTION public.is_member_allowed(check_email TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+STABLE
+AS $$
+  SELECT
+    check_email ILIKE '%@hackinghub.co.za'  -- admins are always allowed
+    OR EXISTS (
+      SELECT 1 FROM public.member_profiles
+      WHERE email = lower(check_email) AND status != 'Left' AND payment_blocked_at IS NULL
+    );
+$$;
+GRANT EXECUTE ON FUNCTION public.is_member_allowed(TEXT) TO anon, authenticated;
+
+-- The signed-in member's own pause, if any, so the portal can say why and
+-- what to pay. Reads only the caller's own row (from their sign-in).
+CREATE OR REPLACE FUNCTION public.get_my_payment_block()
+RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+  SELECT jsonb_build_object(
+           'due', m.payment_blocked_due,
+           'amount', COALESCE((SELECT LEAST(pl.monthly_amount, CASE WHEN m.expected_total_payment IS NOT NULL THEN COALESCE(m.money_owed, 0) ELSE pl.monthly_amount END)
+                               FROM public.eft_payment_plans pl WHERE pl.email = m.email), 0))
+  FROM public.member_profiles m
+  WHERE m.email = lower(auth.jwt() ->> 'email') AND m.payment_blocked_at IS NOT NULL;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_my_payment_block() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_my_payment_block() TO authenticated;
+
+-- Daily at 03:30 UTC (05:30 SAST), before the daily report goes out.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'payment-blocks-daily') THEN
+    PERFORM cron.unschedule('payment-blocks-daily');
+  END IF;
+  PERFORM cron.schedule('payment-blocks-daily', '30 3 * * *', 'SELECT public.apply_payment_blocks();');
+END $$;

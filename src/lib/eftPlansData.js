@@ -52,3 +52,24 @@ export async function removeEftPaymentPlan(email) {
   });
   if (error) throw error;
 }
+
+/** Late-payment pause: whether it's on, and who is paused right now. */
+export async function fetchPaymentBlocking() {
+  const [{ data: settings, error: settingsError }, { data: paused, error: pausedError }] = await Promise.all([
+    supabase.from('payment_block_settings').select('enabled, days_late').maybeSingle(),
+    supabase.from('member_profiles').select('email').not('payment_blocked_at', 'is', null),
+  ]);
+  if (settingsError) throw settingsError;
+  if (pausedError) throw pausedError;
+  return {
+    enabled: !!settings?.enabled,
+    daysLate: settings?.days_late || 3,
+    paused: new Set((paused || []).map((p) => p.email.toLowerCase())),
+  };
+}
+
+/** Turns the late-payment pause on or off; applies straight away. */
+export async function setPaymentBlocking(enabled) {
+  const { error } = await supabase.rpc('set_payment_blocking', { p_enabled: !!enabled });
+  if (error) throw error;
+}

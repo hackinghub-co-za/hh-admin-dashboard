@@ -132,6 +132,16 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
     needs.push({ main: `${plural(pendingRefs.length, 'referral')} still pending`, sub: esc(pendingRefs.map((x) => `${x.name} (from ${x.by}, ${plural(Number(x.days), 'day')})`).join('; ')), tag: chip('Follow up', pendingRefs.some((x) => Number(x.days) > 7) ? 'red' : 'amber') });
   }
   if (Number(r.referrals_joined_unpaid)) needs.push({ main: `${plural(r.referrals_joined_unpaid, 'referral reward')} to pay out`, sub: 'Set to Reward Paid Out once paid', tag: chip('Pay', 'amber') });
+  // Payment plans: due in the next 3 days, then late ones (076_expected_total_payment.sql).
+  const dueSoon: Report[] = r.plans_due_soon || [];
+  if (dueSoon.length) {
+    const total = dueSoon.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+    needs.push({ main: `${plural(dueSoon.length, 'plan payment')} due in the next 3 days (R${total.toLocaleString('en-ZA')})`, sub: esc(dueSoon.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')} ${Number(x.days) === 0 ? 'today' : `in ${plural(Number(x.days), 'day')}`}`).join('; ')), tag: chip('Due soon', 'blue') });
+  }
+  const latePlans: Report[] = r.plans_overdue || [];
+  if (latePlans.length) {
+    needs.push({ main: `${plural(latePlans.length, 'plan payment')} late`, sub: esc(latePlans.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')}, ${plural(Number(x.days), 'day')} late${x.paused ? ', access paused' : ''}`).join('; ')) + '. Record payments with Record EFT; PayFast ones come in by themselves', tag: chip('Chase', 'red') });
+  }
   if (Number(r.pipeline_ready)) needs.push({ main: `${r.pipeline_ready} in the pipeline are ready to join`, tag: chip('Follow up', 'blue') });
   const overdueTasks: Report[] = r.tasks_overdue || [];
   if (overdueTasks.length) {

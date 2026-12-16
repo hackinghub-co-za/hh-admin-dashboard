@@ -316,7 +316,18 @@ BEGIN
     'referrals_pending', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', r.referred_name, 'by', COALESCE(NULLIF(btrim(m.full_name), ''), r.referrer_email), 'days', v_today - (r.created_at AT TIME ZONE 'Africa/Johannesburg')::date) ORDER BY r.created_at), '[]'::jsonb)
       FROM public.referrals r LEFT JOIN public.member_profiles m ON m.email = lower(r.referrer_email)
       WHERE r.status = 'Pending'),
-    'referrals_joined_unpaid', (SELECT count(*) FROM public.referrals WHERE status = 'Joined')
+    'referrals_joined_unpaid', (SELECT count(*) FROM public.referrals WHERE status = 'Joined'),
+    -- Payment plans (076_expected_total_payment.sql), as of today: payments
+    -- due in the next 3 days that aren't in yet, and every late one, with
+    -- whether that member's portal access is paused.
+    'plans_due_soon', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', s.full_name, 'amount', s.amount_due, 'due', s.next_due, 'days', s.next_due - v_today) ORDER BY s.next_due, s.full_name), '[]'::jsonb)
+      FROM public._eft_plan_schedule(v_today) s
+      WHERE NOT s.overdue AND s.amount_due > 0 AND s.next_due >= s.starts_on
+        AND s.next_due - v_today BETWEEN 0 AND 3
+        AND (s.last_paid_on IS NULL OR s.last_paid_on < s.next_due - CASE WHEN s.frequency = 'weekly' THEN 3 ELSE 5 END)),
+    'plans_overdue', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', s.full_name, 'amount', s.amount_due, 'due', s.missed_due, 'days', v_today - s.missed_due, 'paused', m.payment_blocked_at IS NOT NULL) ORDER BY s.missed_due, s.full_name), '[]'::jsonb)
+      FROM public._eft_plan_schedule(v_today) s JOIN public.member_profiles m ON m.email = s.email
+      WHERE s.overdue AND s.amount_due > 0)
   ) INTO v_result;
 
   RETURN v_result;

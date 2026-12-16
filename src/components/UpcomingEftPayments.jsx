@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Landmark, Plus, Trash2, Pencil } from 'lucide-react';
-import { fetchUpcomingEftPayments, saveEftPaymentPlan, removeEftPaymentPlan } from '../lib/eftPlansData';
+import { fetchUpcomingEftPayments, saveEftPaymentPlan, removeEftPaymentPlan, fetchPaymentBlocking, setPaymentBlocking } from '../lib/eftPlansData';
 
 const rand = (n) => `R ${Number(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const today = () => new Date().toISOString().split('T')[0];
@@ -31,11 +31,15 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   const [form, setForm] = useState(null);
   const [memberQuery, setMemberQuery] = useState('');
   const [saving, setSaving] = useState(false);
+  const [blocking, setBlocking] = useState({ enabled: false, daysLate: 3, paused: new Set() });
+  const [savingBlocking, setSavingBlocking] = useState(false);
 
   const load = useCallback(async () => {
     if (isMockSession) return;
     try {
-      setRows(await fetchUpcomingEftPayments());
+      const [plans, block] = await Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking()]);
+      setRows(plans);
+      setBlocking(block);
       setError(null);
     } catch (err) {
       setError(err.message || 'Could not load payment plans.');
@@ -47,8 +51,8 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   useEffect(() => {
     if (isMockSession) return undefined;
     let alive = true;
-    fetchUpcomingEftPayments()
-      .then((data) => { if (alive) { setRows(data); setError(null); } })
+    Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking()])
+      .then(([data, block]) => { if (alive) { setRows(data); setBlocking(block); setError(null); } })
       .catch((err) => { if (alive) setError(err.message || 'Could not load payment plans.'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -97,6 +101,24 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
     }
   };
 
+  const toggleBlocking = async () => {
+    const turningOn = !blocking.enabled;
+    const lateNow = rows.filter((r) => r.overdue && daysFromToday(r.missedDue) <= -blocking.daysLate);
+    const warning = turningOn
+      ? `Pause portal access for members who are ${blocking.daysLate}+ days late on a plan payment?${lateNow.length ? `\n\nThis pauses ${lateNow.length} member${lateNow.length === 1 ? '' : 's'} straight away: ${lateNow.map((r) => r.name).join(', ')}.` : ''}\n\nAccess comes back by itself once a payment is recorded.`
+      : 'Turn off late-payment pauses? Everyone paused now gets access back.';
+    if (!window.confirm(warning)) return;
+    setSavingBlocking(true);
+    try {
+      await setPaymentBlocking(turningOn);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Could not change the late-payment pause.');
+    } finally {
+      setSavingBlocking(false);
+    }
+  };
+
   const setUpPlanFor = (m) => {
     setForm({ ...emptyForm, email: m.email, monthlyAmount: '' });
     setMemberQuery(`${m.member} (${m.email})`);
@@ -131,6 +153,22 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
         Members who pay on a set day each month or each week, by EFT or PayFast. A plan with a total ends by itself once it's paid off. PayFast payments count automatically; record EFTs with Record EFT as usual. From January, members on a monthly plan will get an email reminder 3 days before each due date, and everyone gets a nudge 3 days after a missed one.
         {rows.length > 0 && <> Expected in the next 30 days: <strong style={{ color: 'var(--text-primary)' }}>{rand(dueIn30)}</strong>.</>}
       </p>
+
+      {!isMockSession && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', padding: '10px 14px', marginBottom: '16px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)' }}>
+          <div style={{ fontSize: '0.82rem' }}>
+            <strong>Pause access when {blocking.daysLate}+ days late: {blocking.enabled ? 'On' : 'Off'}</strong>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {blocking.enabled
+                ? ` · ${blocking.paused.size} paused now. Recording their payment gives access back straight away.`
+                : ' · Members stay in the portal however late a payment is.'}
+            </span>
+          </div>
+          <button type="button" className={`btn ${blocking.enabled ? 'btn-secondary' : 'btn-primary'}`} disabled={savingBlocking || loading} onClick={toggleBlocking} style={{ fontSize: '0.78rem', padding: '6px 12px' }}>
+            {savingBlocking ? 'Saving…' : blocking.enabled ? 'Turn off' : 'Turn on'}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.1)', border: '1px solid rgba(var(--danger-rgb), 0.2)', color: 'var(--danger)', fontSize: '0.85rem' }}>
@@ -228,6 +266,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
                       <div style={{ fontWeight: 600 }}>{r.name}</div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{r.email}</div>
                       {r.notes && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>{r.notes}</div>}
+                      {blocking.paused.has(r.email.toLowerCase()) && <span className="badge badge-danger" style={{ fontSize: '0.65rem', marginTop: '4px', display: 'inline-block' }}>Access paused</span>}
                     </td>
                     <td style={cell}>
                       {r.overdue && (

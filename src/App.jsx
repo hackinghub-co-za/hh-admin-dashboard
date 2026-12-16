@@ -197,10 +197,21 @@ export default function App() {
         }
 
         if (!checkFailed && !allowed) {
+          // A member paused for a late plan payment (076_expected_total_payment.sql)
+          // is told why and how to pay, read while still signed in.
+          const block = await supabase.rpc('get_my_payment_block').then(({ data }) => data, () => null);
           await supabase.auth.signOut();
-          setAccessDeniedMessage(
-            "This Google account isn't recognized as an active Hacking Hub member. If you believe this is a mistake, contact an admin."
-          );
+          if (block?.due) {
+            const due = new Date(`${block.due}T12:00:00Z`).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long' });
+            const amount = Number(block.amount) > 0 ? ` of R${Number(block.amount).toLocaleString('en-ZA')}` : '';
+            setAccessDeniedMessage(
+              `Your portal access is paused because your payment${amount} due on ${due} is more than 3 days late. It comes back by itself as soon as your payment is in. Pay by EFT to Hacker Hub Pty Ltd, FNB account 63200814803, branch 250655, with your full name as the reference. Questions? Email siya@hackinghub.co.za.`
+            );
+          } else {
+            setAccessDeniedMessage(
+              "This Google account isn't recognized as an active Hacking Hub member. If you believe this is a mistake, contact an admin."
+            );
+          }
           setUser(null);
           setProviderToken(null);
           setLoading(false);
