@@ -47,13 +47,16 @@ CREATE TABLE IF NOT EXISTS public.hub_cup_entries (
 ALTER TABLE public.hub_cup_teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hub_cup_entries ENABLE ROW LEVEL SECURITY;
 -- No member policies: members read through get_hub_cup_overview() and
--- write through the functions below. Admins can read and fix anything.
+-- write through the functions below. Admins and community managers (the
+-- admin Hub Cup tab, which replaced Room Logs) can read and fix anything.
 DROP POLICY IF EXISTS "admins manage hub cup teams" ON public.hub_cup_teams;
 CREATE POLICY "admins manage hub cup teams" ON public.hub_cup_teams
-  FOR ALL USING (public.is_admin(auth.uid())) WITH CHECK (public.is_admin(auth.uid()));
+  FOR ALL USING (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid()))
+  WITH CHECK (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid()));
 DROP POLICY IF EXISTS "admins manage hub cup entries" ON public.hub_cup_entries;
 CREATE POLICY "admins manage hub cup entries" ON public.hub_cup_entries
-  FOR ALL USING (public.is_admin(auth.uid())) WITH CHECK (public.is_admin(auth.uid()));
+  FOR ALL USING (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid()))
+  WITH CHECK (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid()));
 
 CREATE OR REPLACE FUNCTION public._hub_cup_season() RETURNS TEXT
 LANGUAGE sql IMMUTABLE AS $$ SELECT '2027-Q1'::text $$;
@@ -293,3 +296,51 @@ BEGIN
     replace(v_template, '/functions/v1/overdue-1on1-digest', '/functions/v1/hub-cup-invite-email')
   );
 END $$;
+
+-- -------------------------------------------------------------------------
+-- Admin: put the random pool into teams (2026-12-16). Shuffles everyone in
+-- the pool and splits them into as few teams as possible of 2 to 4, sizes
+-- as even as can be (5 -> 3+2, 6 -> 3+3, 9 -> 3+3+3). Teams are named
+-- "Random Team 1", "Random Team 2", ... (renamable by an admin later) and
+-- the first member drawn is captain. A pool of one stays put. Returns the
+-- number of teams made. Run from the Hub Cup tab before the draw.
+CREATE OR REPLACE FUNCTION public.hub_cup_form_pool_teams()
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_season TEXT := public._hub_cup_season();
+  v_pool TEXT[];
+  v_n INT;
+  v_teams INT;
+  v_size INT;
+  v_start INT := 1;
+  v_team_id BIGINT;
+  v_num INT;
+  i INT;
+BEGIN
+  IF auth.role() = 'authenticated' AND NOT (public.is_admin(auth.uid()) OR public.is_community_manager(auth.uid())) THEN
+    RAISE EXCEPTION 'Only staff can form teams.';
+  END IF;
+  SELECT array_agg(email ORDER BY random()) INTO v_pool
+  FROM public.hub_cup_entries WHERE season = v_season AND mode = 'random';
+  v_n := COALESCE(array_length(v_pool, 1), 0);
+  IF v_n < 2 THEN RETURN 0; END IF;
+  v_teams := ceil(v_n / 4.0)::int;
+  SELECT COALESCE(max((regexp_match(name, '^Random Team (\d+)$'))[1]::int), 0) INTO v_num
+  FROM public.hub_cup_teams WHERE season = v_season;
+  FOR i IN 1..v_teams LOOP
+    -- spread the remainder over the first teams
+    v_size := v_n / v_teams + CASE WHEN i <= v_n % v_teams THEN 1 ELSE 0 END;
+    v_num := v_num + 1;
+    INSERT INTO public.hub_cup_teams (season, name, captain_email)
+    VALUES (v_season, 'Random Team ' || v_num, v_pool[v_start]) RETURNING id INTO v_team_id;
+    UPDATE public.hub_cup_entries SET mode = 'team', team_id = v_team_id, status = 'confirmed'
+    WHERE season = v_season AND email = ANY (v_pool[v_start:v_start + v_size - 1]);
+    v_start := v_start + v_size;
+  END LOOP;
+  RETURN v_teams;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.hub_cup_form_pool_teams() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.hub_cup_form_pool_teams() TO authenticated;

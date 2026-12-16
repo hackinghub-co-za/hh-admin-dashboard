@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { fetchPastCalendarEvents, fetchCalendarEvents } from '../../lib/googleCalendar';
 import CertDetailsModal from '../../components/CertDetailsModal';
 import MemberProfileModal from '../../components/MemberProfileModal';
+import HubCupAdmin from '../../components/HubCupAdmin';
 import AddMemberModal from '../../components/AddMemberModal';
 import RecordEftPaymentModal from '../../components/RecordEftPaymentModal';
 import GroupedMemberDirectory from '../../components/GroupedMemberDirectory';
@@ -75,11 +76,9 @@ import { CLOUD_PLATFORMS, displayTitleFor, isCloudVariantTitle, switchItemsPlatf
 import { fetchRoadmapForMember, fetchAllRoadmapItems, addRoadmapItem, updateRoadmapItem, deleteRoadmapItem, setRoadmapFoundationsApproval, reviewProjectSubmission } from '../../lib/roadmapData';
 import { ONBOARDING_STEPS, fetchAllOnboardingSteps, sendMemberWelcomeEmail } from '../../lib/onboardingData';
 import { fetchOptinPool, fetchAllGroups, runMatchmakerRound, sendMatchmakerGroupEmails, updateGroupStatus, updateGroupDueDate, deleteGroup } from '../../lib/matchmakerData';
-import { fetchAllRoomLogs, reviewRoomLog, correctRoomLogReview } from '../../lib/roomLogData';
 import { fetchOneOnOneLogsForMember, logOneOnOne, deleteOneOnOneLog, fetchAllOneOnOneLogs } from '../../lib/oneOnOneLogsData';
 import { hasStoredCalendarSyncToken, fetchCalendarSyncedMeetings } from '../../lib/calendarSyncData';
 import { supabase } from '../../lib/supabase';
-import { fetchCurrentCompetition, fetchPastCompetitions, startNewCompetition, fetchCompetitionStandings, removeMemberFromCompetition } from '../../lib/competitionData';
 import { fetchPortalActiveMemberCount, fetchPortalTabEngagement, fetchPortalWeeklyTrend, fetchMobileBlockCount, fetchRoadmapItemOpenCounts, fetchFeatureAdoptionCounts } from '../../lib/portalEventsData';
 import { fetchAllExamReadiness, computeReadinessPercent } from '../../lib/examReadinessData';
 import { fetchPayfastPayments } from '../../lib/payfastPaymentsData';
@@ -105,7 +104,6 @@ import {
   RefreshCw,
   Award,
   Trophy,
-  History,
   Megaphone,
   Info,
   Download,
@@ -742,169 +740,6 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
     }
   };
 
-  // Room Logs - members' self-reported daily TryHackMe room counts, pending
-  // admin review. Approving credits competition_standings for that member.
-  const [roomLogs, setRoomLogs] = useState([]);
-  const [loadingRoomLogs, setLoadingRoomLogs] = useState(!isMockSession);
-  const [roomLogsError, setRoomLogsError] = useState(null);
-  const [reviewingRoomLogId, setReviewingRoomLogId] = useState(null);
-  const [rejectNoteDraft, setRejectNoteDraft] = useState({});
-  const [correctingRoomLogId, setCorrectingRoomLogId] = useState(null);
-
-  // Competition seasons (070_competition_seasons.sql) - the real, currently-
-  // running competition (title/dates/prizes), replacing what used to be a
-  // hardcoded object in MemberPortal.jsx, plus the ability to archive it
-  // and start a fresh one instead of standings accumulating forever.
-  const [currentCompetitionRow, setCurrentCompetitionRow] = useState(null);
-  const [pastCompetitions, setPastCompetitions] = useState([]);
-  const [loadingCompetitions, setLoadingCompetitions] = useState(!isMockSession);
-  const [competitionsError, setCompetitionsError] = useState(null);
-  const [expandedPastCompetitionId, setExpandedPastCompetitionId] = useState(null);
-  const [showNewCompetitionForm, setShowNewCompetitionForm] = useState(false);
-  const emptyNewCompetitionForm = {
-    title: '', platform: 'TryHackMe', description: '', startDate: '', endDate: '',
-    firstReward: '', firstAmount: '', secondReward: '', secondAmount: '', thirdReward: '', thirdAmount: '',
-    checkpoint1Week: '', checkpoint1MinRooms: '', checkpoint2Week: '', checkpoint2MinRooms: '', checkpoint3Week: '', checkpoint3MinRooms: '',
-  };
-  const [newCompetitionForm, setNewCompetitionForm] = useState(emptyNewCompetitionForm);
-  const [startingCompetition, setStartingCompetition] = useState(false);
-
-  // Standings + prize eligibility for the ineligible-members review panel
-  // below - the same fetchCompetitionStandings() the member-facing Current
-  // Standings table uses, admin just also gets a Remove action on each
-  // ineligible row. Manual, not automatic: nobody gets silently dropped -
-  // an admin reviews the list once a checkpoint has passed and decides.
-  const [competitionStandings, setCompetitionStandings] = useState([]);
-  const [loadingCompetitionStandings, setLoadingCompetitionStandings] = useState(!isMockSession);
-  const [removingFromCompetitionEmail, setRemovingFromCompetitionEmail] = useState(null);
-  const [removeCompetitionError, setRemoveCompetitionError] = useState(null);
-
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    fetchCompetitionStandings()
-      .then((data) => !cancelled && setCompetitionStandings(data))
-      .catch(() => {})
-      .finally(() => !cancelled && setLoadingCompetitionStandings(false));
-    return () => { cancelled = true; };
-  }, [isMockSession, dataRefreshKey]);
-
-  const ineligibleCompetitionMembers = competitionStandings.filter((row) => row.eligible === false);
-
-  const handleRemoveFromCompetition = async (email) => {
-    setRemovingFromCompetitionEmail(email);
-    setRemoveCompetitionError(null);
-    try {
-      await removeMemberFromCompetition(email);
-      setCompetitionStandings(await fetchCompetitionStandings());
-    } catch (err) {
-      setRemoveCompetitionError(friendlyErrorMessage(err));
-    } finally {
-      setRemovingFromCompetitionEmail(null);
-    }
-  };
-
-  // Plain async helper (not called directly from the effect below - see its
-  // comment) for re-fetching after starting a new competition, where a
-  // synchronous "loading" flip at the top is exactly what's wanted.
-  const loadCompetitions = async () => {
-    setLoadingCompetitions(true);
-    setCompetitionsError(null);
-    try {
-      const [current, past] = await Promise.all([fetchCurrentCompetition(), fetchPastCompetitions()]);
-      setCurrentCompetitionRow(current);
-      setPastCompetitions(past);
-    } catch (err) {
-      setCompetitionsError(friendlyErrorMessage(err));
-    } finally {
-      setLoadingCompetitions(false);
-    }
-  };
-
-  // Deliberately not just `loadCompetitions()` here - calling an async
-  // function that itself sets state synchronously before its first await,
-  // directly from an effect body, is exactly the cascading-render footgun
-  // the effect-purity lint rule catches. Same .then/.catch/.finally shape
-  // every other fetch-on-mount effect in this file already uses.
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    Promise.all([fetchCurrentCompetition(), fetchPastCompetitions()])
-      .then(([current, past]) => {
-        if (cancelled) return;
-        setCurrentCompetitionRow(current);
-        setPastCompetitions(past);
-      })
-      .catch((err) => !cancelled && setCompetitionsError(friendlyErrorMessage(err)))
-      .finally(() => !cancelled && setLoadingCompetitions(false));
-    return () => { cancelled = true; };
-  }, [isMockSession, dataRefreshKey]);
-
-  // Pre-fills the form with the current competition's own values (bumped
-  // dates, same prize shape) so starting the next quarter is mostly a date
-  // edit, not retyping everything - only opens once currentCompetitionRow
-  // has actually loaded.
-  const openNewCompetitionForm = () => {
-    const c = currentCompetitionRow;
-    setNewCompetitionForm(c ? {
-      title: '', platform: c.platform || 'TryHackMe', description: c.description || '', startDate: '', endDate: '',
-      firstReward: c.prizes?.[0]?.reward || '', firstAmount: c.prizes?.[0]?.amount ?? '',
-      secondReward: c.prizes?.[1]?.reward || '', secondAmount: c.prizes?.[1]?.amount ?? '',
-      thirdReward: c.prizes?.[2]?.reward || '', thirdAmount: c.prizes?.[2]?.amount ?? '',
-      checkpoint1Week: c.eligibilityCheckpoints?.[0]?.week ?? '', checkpoint1MinRooms: c.eligibilityCheckpoints?.[0]?.min_rooms ?? '',
-      checkpoint2Week: c.eligibilityCheckpoints?.[1]?.week ?? '', checkpoint2MinRooms: c.eligibilityCheckpoints?.[1]?.min_rooms ?? '',
-      checkpoint3Week: c.eligibilityCheckpoints?.[2]?.week ?? '', checkpoint3MinRooms: c.eligibilityCheckpoints?.[2]?.min_rooms ?? '',
-    } : emptyNewCompetitionForm);
-    setShowNewCompetitionForm(true);
-  };
-
-  const handleStartNewCompetition = async (e) => {
-    e.preventDefault();
-    const f = newCompetitionForm;
-    if (!f.title.trim() || !f.startDate || !f.endDate) return;
-    if (!window.confirm(
-      `Start "${f.title}"? This archives the current competition's final standings and clears the leaderboard to zero - every member will need to RSVP again for the new one. This can't be undone.`
-    )) return;
-    setStartingCompetition(true);
-    setCompetitionsError(null);
-    try {
-      const prizes = [
-        f.firstReward.trim() && { place: '1st', reward: f.firstReward.trim(), amount: Number(f.firstAmount) || 0 },
-        f.secondReward.trim() && { place: '2nd', reward: f.secondReward.trim(), amount: Number(f.secondAmount) || 0 },
-        f.thirdReward.trim() && { place: '3rd', reward: f.thirdReward.trim(), amount: Number(f.thirdAmount) || 0 },
-      ].filter(Boolean);
-      const eligibilityCheckpoints = [
-        f.checkpoint1Week !== '' && f.checkpoint1MinRooms !== '' && { week: Number(f.checkpoint1Week), min_rooms: Number(f.checkpoint1MinRooms) },
-        f.checkpoint2Week !== '' && f.checkpoint2MinRooms !== '' && { week: Number(f.checkpoint2Week), min_rooms: Number(f.checkpoint2MinRooms) },
-        f.checkpoint3Week !== '' && f.checkpoint3MinRooms !== '' && { week: Number(f.checkpoint3Week), min_rooms: Number(f.checkpoint3MinRooms) },
-      ].filter(Boolean);
-      await startNewCompetition({
-        title: f.title.trim(),
-        platform: f.platform.trim(),
-        description: f.description.trim(),
-        startDate: f.startDate,
-        endDate: f.endDate,
-        prizes,
-        eligibilityCheckpoints,
-      });
-      await loadCompetitions();
-      setShowNewCompetitionForm(false);
-    } catch (err) {
-      setCompetitionsError(friendlyErrorMessage(err));
-    } finally {
-      setStartingCompetition(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    fetchAllRoomLogs()
-      .then((data) => !cancelled && setRoomLogs(data))
-      .catch((err) => !cancelled && setRoomLogsError(friendlyErrorMessage(err)))
-      .finally(() => !cancelled && setLoadingRoomLogs(false));
-    return () => { cancelled = true; };
-  }, [isMockSession, dataRefreshKey]);
 
   // Portal usage analytics (050_portal_events.sql) - powers the "usage"
   // section of the Insights tab. Aggregated server-side (three small RPCs),
@@ -968,49 +803,6 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
       .finally(() => !cancelled && setLoadingExamReadiness(false));
     return () => { cancelled = true; };
   }, [isMockSession, dataRefreshKey]);
-
-  const handleReviewRoomLog = async (log, approved) => {
-    const note = approved ? '' : (rejectNoteDraft[log.id] || '');
-    setReviewingRoomLogId(log.id);
-    if (isMockSession) {
-      setRoomLogs(roomLogs.map((l) => (l.id === log.id ? { ...l, status: approved ? 'Approved' : 'Rejected', adminNote: note } : l)));
-      setReviewingRoomLogId(null);
-      return;
-    }
-    try {
-      await reviewRoomLog(log.id, approved, note);
-      setRoomLogs(await fetchAllRoomLogs());
-    } catch (err) {
-      setRoomLogsError(friendlyErrorMessage(err));
-    } finally {
-      setReviewingRoomLogId(null);
-    }
-  };
-
-  // Changes an already-reviewed log's decision (correct_room_log_review()) -
-  // review_daily_room_log() itself is one-shot by design (see its own
-  // comment), so undoing a mistaken click needs this separate path. Confirms
-  // first since flipping Approved -> Rejected actually removes standings
-  // credit already given, not just a cosmetic status change.
-  const handleCorrectRoomLog = async (log) => {
-    const flipToApproved = log.status !== 'Approved';
-    const verb = flipToApproved ? 'approve' : 'reject (removing the rooms/day credit already given)';
-    if (!window.confirm(`Change this to ${verb}?`)) return;
-    setCorrectingRoomLogId(log.id);
-    if (isMockSession) {
-      setRoomLogs(roomLogs.map((l) => (l.id === log.id ? { ...l, status: flipToApproved ? 'Approved' : 'Rejected' } : l)));
-      setCorrectingRoomLogId(null);
-      return;
-    }
-    try {
-      await correctRoomLogReview(log.id, flipToApproved, log.adminNote || null);
-      setRoomLogs(await fetchAllRoomLogs());
-    } catch (err) {
-      setRoomLogsError(friendlyErrorMessage(err));
-    } finally {
-      setCorrectingRoomLogId(null);
-    }
-  };
 
   // Member profile fields with no source in the PayFast export (age, location, gender,
   // specialty, LinkedIn, phone, money owed, job readiness) are admin-entered and kept
@@ -3175,9 +2967,9 @@ Pick new people to present next Sunday`;
         const ROLE_LANDING = {
           community_manager: {
             greeting: 'Community Manager',
-            blurb: "You've got Matchmaker, Room Logs, Lab Reviews, Meetups & Events, Job Board, Cert Calendar, and Community Content - competitions, accountability, and what the community sees when they open the app.",
+            blurb: "You've got Matchmaker, the Hub Cup, Lab Reviews, Meetups & Events, Job Board, Cert Calendar, and Community Content - competitions, accountability, and what the community sees when they open the app.",
             links: [
-              { id: 'roomlogs', label: 'Room Logs', icon: ListChecks },
+              { id: 'hubcup', label: 'Hub Cup', icon: Trophy },
               { id: 'labreviews', label: 'Lab Reviews', icon: FlaskConical },
               { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
               { id: 'meetups', label: 'Meetups & Events', icon: Calendar },
@@ -3205,7 +2997,6 @@ Pick new people to present next Sunday`;
         // turns the plain row of nav-shortcut buttons below into tiles
         // actually worth glancing at, and surfaces what needs action today
         // instead of making a CM click into every tab to find out.
-        const cmPendingRoomLogs = role === 'community_manager' ? roomLogs.filter((l) => l.status === 'Pending').length : 0;
         const cmActiveGroups = role === 'community_manager' ? groups.filter((g) => g.status === 'Active').length : 0;
         const cmCertsDueSoon = role === 'community_manager' ? certs.filter((c) => {
           if (c.result !== 'Pending') return false;
@@ -3213,9 +3004,8 @@ Pick new people to present next Sunday`;
           return diffDays >= 0 && diffDays <= 7;
         }).length : 0;
         const cmPendingEvents = role === 'community_manager' ? pendingCommunityEvents.length : 0;
-        const cmNeedsAttentionTotal = cmPendingRoomLogs + cmPendingEvents;
+        const cmNeedsAttentionTotal = cmPendingEvents;
         const cmTiles = role === 'community_manager' ? [
-          { id: 'roomlogs', label: 'Room Logs', icon: ListChecks, value: cmPendingRoomLogs, caption: 'pending review', highlight: cmPendingRoomLogs > 0 },
           { id: 'matchmaker', label: 'Matchmaker', icon: Handshake, value: cmActiveGroups, caption: 'active groups', highlight: false },
           { id: 'meetups', label: 'Meetups & Events', icon: Calendar, value: liveCommunityEvents.length, caption: 'upcoming, approved', highlight: false },
           { id: 'jobs', label: 'Job Board', icon: Briefcase, value: jobListings.length, caption: 'live listings', highlight: false },
@@ -3276,15 +3066,11 @@ Pick new people to present next Sunday`;
                         <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: '2px' }}>Needs your attention</div>
                         <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                           {[
-                            cmPendingRoomLogs > 0 && `${cmPendingRoomLogs} room log${cmPendingRoomLogs === 1 ? '' : 's'} to review`,
                             cmPendingEvents > 0 && `${cmPendingEvents} event${cmPendingEvents === 1 ? '' : 's'} awaiting approval`,
                           ].filter(Boolean).join(' · ')}
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {cmPendingRoomLogs > 0 && (
-                          <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={() => setActiveTab('roomlogs')}>Review Room Logs</button>
-                        )}
                         {cmPendingEvents > 0 && (
                           <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={() => setActiveTab('meetups')}>Review Events</button>
                         )}
@@ -3337,7 +3123,6 @@ Pick new people to present next Sunday`;
                       <ResponsiveContainer>
                         <BarChart
                           data={[
-                            { name: 'Room Logs', pending: cmPendingRoomLogs },
                             { name: 'Events', pending: cmPendingEvents },
                           ]}
                           margin={{ top: 4, right: 8, left: -20, bottom: 0 }}
@@ -5485,394 +5270,27 @@ Pick new people to present next Sunday`;
       );
     }
 
-    case 'roomlogs': {
-      const nameForLogEmail = (email) => memberRoster.find((m) => m.email.toLowerCase() === email?.toLowerCase())?.member || email;
-      const pendingLogs = roomLogs.filter((l) => l.status === 'Pending').sort((a, b) => new Date(b.logDate) - new Date(a.logDate));
-      const reviewedLogs = roomLogs.filter((l) => l.status !== 'Pending').sort((a, b) => new Date(b.logDate) - new Date(a.logDate));
-      const statusColor = { Approved: 'badge-success', Rejected: 'badge-danger' };
-
-      // Stats below are scoped to Approved logs only - Pending/Rejected
-      // haven't actually been credited to anyone, so counting them as
-      // "completed" would overstate real activity.
-      const approvedLogs = roomLogs.filter((l) => l.status === 'Approved');
-      const totalRoomsCompleted = approvedLogs.reduce((sum, l) => sum + l.roomCount, 0);
-      const loggerEmails = [...new Set(approvedLogs.map((l) => l.memberEmail.toLowerCase()))];
-      const avgRoomsPerMember = loggerEmails.length ? (totalRoomsCompleted / loggerEmails.length).toFixed(1) : null;
-
-      const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      const roomsByDayOfWeek = DAY_NAMES.map((day, idx) => ({
-        day,
-        rooms: approvedLogs.filter((l) => new Date(`${l.logDate}T00:00:00`).getDay() === idx).reduce((sum, l) => sum + l.roomCount, 0),
-      }));
-      const mostActiveDay = roomsByDayOfWeek.reduce((best, d) => (!best || d.rooms > best.rooms ? d : best), null);
-
-      const daysLoggedByEmail = approvedLogs.reduce((acc, l) => {
-        const key = l.memberEmail.toLowerCase();
-        acc[key] = (acc[key] || 0) + 1;
-        return acc;
-      }, {});
-      const [topLoggerEmail, topLoggerDays] = Object.entries(daysLoggedByEmail).sort((a, b) => b[1] - a[1])[0] || [null, null];
-
-      const bestSingleDay = approvedLogs.reduce((best, l) => (!best || l.roomCount > best.roomCount ? l : best), null);
-
+    // The Hub Cup (120_hub_cup.sql) replaced Room Logs and the TryHackMe
+    // competition it fed (2026-12-16).
+    case 'hubcup':
       return (
-        <div>
-          <div style={{ marginBottom: '32px' }}>
-            <h1 style={{ fontSize: '2rem', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '10px' }}><ListChecks size={28} color="var(--accent-cyan)" /> Room Logs</h1>
-            <p style={{ color: 'var(--text-secondary)' }}>Members' self-reported daily TryHackMe room counts. Approving credits the Competitions leaderboard.</p>
-          </div>
-
-          {/* Competition Management (070_competition_seasons.sql) - the
-              real, currently-running competition, and starting a new one
-              once a quarter ends instead of standings accumulating
-              forever. Everything below this card is scoped to the Room
-              Logs the current competition has collected, so it sits above
-              that as the "what period are we even looking at" control. */}
-          <div className="glass-card" style={{ marginBottom: '28px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap', marginBottom: '14px' }}>
-              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><Trophy size={18} color="var(--warning)" /> Competition</h3>
-              {!isMockSession && !showNewCompetitionForm && (
-                <button className="btn btn-secondary" style={{ fontSize: '0.8rem', padding: '8px 14px' }} onClick={openNewCompetitionForm}>
-                  <RefreshCw size={14} /> Start New Competition
-                </button>
-              )}
-            </div>
-
-            {isMockSession ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Not available under Mock Admin - this reads the real competition from Supabase.</p>
-            ) : (
-              <>
-                {competitionsError && <p style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '12px' }}>{competitionsError}</p>}
-
-                {!showNewCompetitionForm && (
-                  loadingCompetitions ? (
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Loading...</p>
-                  ) : !currentCompetitionRow ? (
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No competition running right now - start one above.</p>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ fontWeight: 700 }}>{currentCompetitionRow.title}</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
-                        {formatDate(currentCompetitionRow.startDate)} → {formatDate(currentCompetitionRow.endDate)}{currentCompetitionRow.platform ? ` · ${currentCompetitionRow.platform}` : ''}
-                      </div>
-                      {currentCompetitionRow.prizes?.length > 0 && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                          {currentCompetitionRow.prizes.map((p) => (
-                            <span key={p.place} className="badge badge-warning" style={{ fontSize: '0.68rem' }}>{p.place}: {p.reward}</span>
-                          ))}
-                        </div>
-                      )}
-                      {currentCompetitionRow.eligibilityCheckpoints?.length > 0 && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                          {currentCompetitionRow.eligibilityCheckpoints.map((cp) => (
-                            <span key={cp.week} className="badge badge-success" style={{ fontSize: '0.68rem' }}>Week {cp.week}: {cp.min_rooms}+ rooms to stay eligible</span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                )}
-
-                {/* Behind the pace checkpoint right now - a weekly cron
-                    (eliminate_ineligible_competition_members(),
-                    070_competition_seasons.sql) already auto-removes
-                    whoever's still on this list every Monday at 06:00 UTC,
-                    same opted_out mechanism this Remove button uses. This
-                    panel is for acting sooner than that, not the only way
-                    it happens - leaving someone here does not mean they're
-                    safe until you click it. */}
-                {!showNewCompetitionForm && !loadingCompetitionStandings && ineligibleCompetitionMembers.length > 0 && (
-                  <div style={{ marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--danger)', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <AlertTriangle size={13} /> Behind pace - auto-removed Monday ({ineligibleCompetitionMembers.length})
-                    </div>
-                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
-                      Only Approved rooms count toward this - a member with unreviewed Pending logs still shows here until those are approved. They're automatically removed this Monday if still behind, so review any backlog before then - use Remove below only if you want to act sooner.
-                    </p>
-                    {removeCompetitionError && <p style={{ fontSize: '0.78rem', color: 'var(--danger)', marginBottom: '8px' }}>{removeCompetitionError}</p>}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      {ineligibleCompetitionMembers.map((row) => (
-                        <div key={row.email} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '8px 12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.06)', border: '1px solid rgba(var(--danger-rgb), 0.2)' }}>
-                          <span style={{ fontSize: '0.85rem' }}>{row.member} <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>· {row.rooms} rooms</span></span>
-                          <button
-                            className="btn btn-secondary"
-                            style={{ fontSize: '0.75rem', padding: '5px 10px', color: 'var(--danger)' }}
-                            disabled={removingFromCompetitionEmail === row.email}
-                            onClick={() => handleRemoveFromCompetition(row.email)}
-                          >
-                            {removingFromCompetitionEmail === row.email ? 'Removing...' : 'Remove'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {showNewCompetitionForm && (
-                  <form onSubmit={handleStartNewCompetition} style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--warning)' }}>
-                    {currentCompetitionRow && (
-                      <p style={{ fontSize: '0.78rem', color: 'var(--warning)', margin: 0 }}>
-                        Starting a new competition archives "{currentCompetitionRow.title}"'s final standings and clears the leaderboard to zero - members will need to RSVP again.
-                      </p>
-                    )}
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
-                      <input className="form-input" placeholder="Title, e.g. Q4 2026 Community CTF Sprint" value={newCompetitionForm.title} onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, title: e.target.value })} required />
-                      <input className="form-input" placeholder="Platform, e.g. TryHackMe" value={newCompetitionForm.platform} onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, platform: e.target.value })} />
-                    </div>
-                    <textarea className="form-input" rows={2} placeholder="Description, shown to members" value={newCompetitionForm.description} onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, description: e.target.value })} />
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>Start date</label>
-                        <input type="date" className="form-input" value={newCompetitionForm.startDate} onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, startDate: e.target.value })} required />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '4px' }}>End date</label>
-                        <input type="date" className="form-input" value={newCompetitionForm.endDate} onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, endDate: e.target.value })} required />
-                      </div>
-                    </div>
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Prizes (leave a reward blank to skip that place)</label>
-                    {[
-                      { key: 'first', label: '1st' },
-                      { key: 'second', label: '2nd' },
-                      { key: 'third', label: '3rd' },
-                    ].map(({ key, label }) => (
-                      <div key={key} style={{ display: 'grid', gridTemplateColumns: '40px 2fr 1fr', gap: '10px', alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{label}</span>
-                        <input
-                          className="form-input"
-                          placeholder="Reward, e.g. Any certification voucher, up to R6,000"
-                          value={newCompetitionForm[`${key}Reward`]}
-                          onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, [`${key}Reward`]: e.target.value })}
-                        />
-                        <input
-                          type="number" min="0" className="form-input" placeholder="Rand value"
-                          value={newCompetitionForm[`${key}Amount`]}
-                          onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, [`${key}Amount`]: e.target.value })}
-                        />
-                      </div>
-                    ))}
-                    <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                      Prize eligibility checkpoints (optional - leave a row blank to skip it). Enforced weekly: anyone still behind a checkpoint on Approved rooms gets automatically removed from the competition every Monday, not just marked ineligible - review any Pending room log backlog before then.
-                    </label>
-                    {[1, 2, 3].map((n) => (
-                      <div key={n} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 1fr', gap: '10px', alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>By week</span>
-                        <input
-                          type="number" min="1" className="form-input" placeholder="e.g. 2"
-                          value={newCompetitionForm[`checkpoint${n}Week`]}
-                          onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, [`checkpoint${n}Week`]: e.target.value })}
-                        />
-                        <input
-                          type="number" min="0" className="form-input" placeholder="Min rooms, e.g. 10"
-                          value={newCompetitionForm[`checkpoint${n}MinRooms`]}
-                          onChange={(e) => setNewCompetitionForm({ ...newCompetitionForm, [`checkpoint${n}MinRooms`]: e.target.value })}
-                        />
-                      </div>
-                    ))}
-                    <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '4px' }}>
-                      <button type="button" className="btn btn-secondary" style={{ fontSize: '0.82rem' }} onClick={() => setShowNewCompetitionForm(false)}>Cancel</button>
-                      <button type="submit" className="btn btn-primary" style={{ fontSize: '0.82rem' }} disabled={startingCompetition}>
-                        {startingCompetition ? 'Starting...' : 'Archive & Start New Competition'}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {!showNewCompetitionForm && pastCompetitions.length > 0 && (
-                  <div style={{ marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <History size={13} /> Past Competitions ({pastCompetitions.length})
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {pastCompetitions.map((c) => {
-                        const isExpanded = expandedPastCompetitionId === c.id;
-                        const snapshot = [...(c.standingsSnapshot || [])].sort((a, b) => b.roomsCompleted - a.roomsCompleted);
-                        return (
-                          <div key={c.id} style={{ borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', background: 'rgba(var(--overlay-rgb), 0.01)' }}>
-                            <button
-                              onClick={() => setExpandedPastCompetitionId(isExpanded ? null : c.id)}
-                              style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 14px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}
-                            >
-                              <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>{c.title}</span>
-                              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                                {formatDate(c.startDate)} → {formatDate(c.endDate)} · {snapshot.length} finisher{snapshot.length === 1 ? '' : 's'}
-                              </span>
-                            </button>
-                            {isExpanded && (
-                              <div style={{ padding: '0 14px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                {snapshot.length === 0 ? (
-                                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Nobody RSVP'd for this one.</p>
-                                ) : snapshot.map((row, i) => (
-                                  <div key={row.email} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', padding: '4px 0' }}>
-                                    <span>#{i + 1} {row.memberName || row.email}</span>
-                                    <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{row.roomsCompleted} rooms · {row.daysLogged} days</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Stats - scoped to Approved logs only, so a big Pending backlog
-              doesn't inflate "completed" activity. */}
-          {approvedLogs.length > 0 && (
-            <div className="dashboard-grid" style={{ marginBottom: '28px' }}>
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Rooms Completed</span>
-                  <ListChecks size={18} color="var(--accent-cyan)" />
-                </div>
-                <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>{totalRoomsCompleted}</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>Across {loggerEmails.length} member{loggerEmails.length === 1 ? '' : 's'}</div>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Avg Rooms per Member</span>
-                  <TrendingUp size={18} color="var(--success)" />
-                </div>
-                <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>{avgRoomsPerMember}</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>Across every approved log on file</div>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Most Active Day</span>
-                  <Calendar size={18} color="var(--accent-purple)" />
-                </div>
-                <h2 style={{ fontSize: '1.6rem', fontWeight: 700 }}>{mostActiveDay?.day || '—'}</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>{mostActiveDay ? `${mostActiveDay.rooms} rooms logged, all-time` : 'No data yet'}</div>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Most Days Logged</span>
-                  <Award size={18} color="var(--warning)" />
-                </div>
-                <h2 style={{ fontSize: '1.3rem', fontWeight: 700 }}>{topLoggerEmail ? nameForLogEmail(topLoggerEmail) : '—'}</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>{topLoggerDays ? `${topLoggerDays} day${topLoggerDays === 1 ? '' : 's'} logged` : 'No data yet'}</div>
-              </div>
-
-              <div className="glass-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Best Single Day</span>
-                  <Star size={18} color="var(--accent-cyan)" />
-                </div>
-                <h2 style={{ fontSize: '1.3rem', fontWeight: 700 }}>{bestSingleDay ? nameForLogEmail(bestSingleDay.memberEmail) : '—'}</h2>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px' }}>{bestSingleDay ? `${bestSingleDay.roomCount} room${bestSingleDay.roomCount === 1 ? '' : 's'} on ${formatDate(bestSingleDay.logDate)}` : 'No data yet'}</div>
-              </div>
-            </div>
+        <>
+          <HubCupAdmin members={memberRoster} isMockSession={isMockSession} onOpenMember={(email) => setSelectedMemberEmail(email)} />
+          {selectedMember && (
+            <MemberProfileModal
+              member={selectedMember}
+              profile={selectedMember.profile}
+              onSave={handleSaveMemberProfile}
+              onDelete={handleDeleteMemberProfile}
+              onSetExpectedTotalPayment={handleSetExpectedTotalPayment}
+              savingExpectedTotalPayment={savingExpectedTotalPayment}
+              onClose={() => setSelectedMemberEmail(null)}
+              today={today}
+              isMockSession={isMockSession}
+            />
           )}
-
-          {isMockSession && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', marginBottom: '20px', color: 'var(--warning)', background: 'rgba(var(--warning-rgb), 0.1)', borderRadius: 'var(--border-radius-sm)', border: '1px solid rgba(var(--warning-rgb), 0.2)', fontSize: '0.85rem' }}>
-              <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-              You're using Mock Admin — changes here are local only and will be lost on your next login.
-            </div>
-          )}
-          {roomLogsError && (
-            <div style={{ padding: '12px 16px', marginBottom: '20px', color: 'var(--danger)', background: 'rgba(var(--danger-rgb), 0.1)', borderRadius: 'var(--border-radius-sm)', border: '1px solid rgba(var(--danger-rgb), 0.2)', fontSize: '0.85rem' }}>
-              {roomLogsError}
-            </div>
-          )}
-
-          {!isMockSession && loadingRoomLogs ? (
-            <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Loading room logs...</p>
-          ) : (
-            <>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Pending Review ({pendingLogs.length})
-              </div>
-              {pendingLogs.length === 0 ? (
-                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginBottom: '28px' }}>Nothing waiting on review.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '28px' }}>
-                  {pendingLogs.map((log) => (
-                    <div key={log.id} className="glass-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                      <div>
-                        <div style={{ fontWeight: 600, marginBottom: '4px' }}>{nameForLogEmail(log.memberEmail)}</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{formatDate(log.logDate)} · {log.roomCount} room{log.roomCount === 1 ? '' : 's'}</div>
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button
-                            className="btn btn-primary"
-                            style={{ fontSize: '0.8rem', padding: '7px 14px' }}
-                            disabled={reviewingRoomLogId === log.id}
-                            onClick={() => handleReviewRoomLog(log, true)}
-                          >
-                            <CheckCircle size={14} /> Approve
-                          </button>
-                          <button
-                            className="btn btn-secondary"
-                            style={{ fontSize: '0.8rem', padding: '7px 14px', color: 'var(--danger)' }}
-                            disabled={reviewingRoomLogId === log.id}
-                            onClick={() => handleReviewRoomLog(log, false)}
-                          >
-                            Reject
-                          </button>
-                        </div>
-                        <input
-                          className="form-input"
-                          placeholder="Rejection note (optional)"
-                          style={{ fontSize: '0.78rem', padding: '6px 10px', width: '220px' }}
-                          value={rejectNoteDraft[log.id] || ''}
-                          onChange={(e) => setRejectNoteDraft({ ...rejectNoteDraft, [log.id]: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Reviewed ({reviewedLogs.length})
-              </div>
-              {reviewedLogs.length === 0 ? (
-                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>No reviewed logs yet.</p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {reviewedLogs.map((log) => (
-                    <div key={log.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '10px 14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--overlay-rgb), 0.01)', border: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
-                      <div style={{ fontSize: '0.85rem' }}>
-                        <strong>{nameForLogEmail(log.memberEmail)}</strong>
-                        <span style={{ color: 'var(--text-muted)' }}> · {formatDate(log.logDate)} · {log.roomCount} room{log.roomCount === 1 ? '' : 's'}{log.adminNote ? ` · "${log.adminNote}"` : ''}</span>
-                        {/* Now that admins and Community Managers both review
-                            room logs (067_permission_scopes.sql), it's worth
-                            knowing which one actually did - reviewed_by has
-                            been captured server-side since this table was
-                            built, just never surfaced here until now. */}
-                        {log.reviewedBy && (
-                          <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}> · reviewed by {nameForLogEmail(log.reviewedBy)}</span>
-                        )}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                        <span className={`badge ${statusColor[log.status]}`} style={{ fontSize: '0.65rem' }}>{log.status}</span>
-                        <button
-                          onClick={() => handleCorrectRoomLog(log)}
-                          disabled={correctingRoomLogId === log.id}
-                          title={log.status === 'Approved' ? 'Change to Rejected (removes the credit already given)' : 'Change to Approved'}
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', fontSize: '0.7rem', gap: '4px', alignItems: 'center' }}
-                        >
-                          <RefreshCw size={11} /> Correct
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        </>
       );
-    }
 
     case 'meetups':
       return (

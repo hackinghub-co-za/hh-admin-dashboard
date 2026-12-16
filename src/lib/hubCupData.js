@@ -40,3 +40,42 @@ export async function leaveHubCup() {
   const { error } = await supabase.rpc('hub_cup_leave');
   if (error) throw error;
 }
+
+// ---- Staff (admin Hub Cup tab). Admins and community managers read and
+// change the tables directly (RLS), and form the pool into teams by RPC.
+
+const SEASON = '2027-Q1';
+
+/** Every team and entry this season. */
+export async function fetchHubCupAdmin() {
+  const [{ data: teams, error: teamsError }, { data: entries, error: entriesError }] = await Promise.all([
+    supabase.from('hub_cup_teams').select('id, name, captain_email, created_at').eq('season', SEASON).order('created_at'),
+    supabase.from('hub_cup_entries').select('email, mode, team_id, status, invited_by, created_at').eq('season', SEASON).order('created_at'),
+  ]);
+  if (teamsError) throw teamsError;
+  if (entriesError) throw entriesError;
+  return { teams: teams || [], entries: entries || [] };
+}
+
+/** Puts everyone in the random pool into teams of 2-4. Returns teams made. */
+export async function formHubCupPoolTeams() {
+  const { data, error } = await supabase.rpc('hub_cup_form_pool_teams');
+  if (error) throw error;
+  return Number(data) || 0;
+}
+
+export async function renameHubCupTeam(id, name) {
+  const { error } = await supabase.from('hub_cup_teams').update({ name: name.trim() }).eq('id', id);
+  if (error) throw error;
+}
+
+/** Disbanding removes the team and every entry on it. */
+export async function disbandHubCupTeam(id) {
+  const { error } = await supabase.from('hub_cup_teams').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function removeHubCupEntry(email) {
+  const { error } = await supabase.from('hub_cup_entries').delete().eq('season', SEASON).eq('email', email);
+  if (error) throw error;
+}
