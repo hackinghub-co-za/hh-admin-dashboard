@@ -36,7 +36,8 @@ export const LOCATIONS = [
   'Other (SA)',
   'Other (Rest of the World)',
 ];
-export const AGES = ['16-18', '18-21', '21-24', '24-27', '27-30', '30-35', '35-40', '40+'];
+// Members must be 18 or older (Terms of Service and privacy policy, 2026-12-16).
+export const AGES = ['18-21', '21-24', '24-27', '27-30', '30-35', '35-40', '40+'];
 // Highest qualification, self-declared on Edit Profile (109_qualifications.sql
 // - the CHECK constraints there must match these lists).
 export const QUALIFICATION_LEVELS = ['Matric', 'Higher Certificate', 'Diploma', "Bachelor's Degree", 'Honours', "Master's", 'Doctorate'];

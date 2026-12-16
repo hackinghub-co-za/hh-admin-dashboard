@@ -8,8 +8,8 @@ import logo from '../assets/hacking-hub-logo-sm.png';
 // plain window.location.pathname check, before any Supabase session check, so
 // they load instantly for both real visitors and Google's verification review.
 
-const SUPPORT_EMAIL = 'siya.gladile@gmail.com';
-const EFFECTIVE_DATE = '11 August 2026';
+const SUPPORT_EMAIL = 'siya@hackinghub.co.za';
+const EFFECTIVE_DATE = '16 December 2026';
 
 function Section({ title, children }) {
   return (
@@ -52,7 +52,7 @@ function TermsOfService() {
       </Section>
 
       <Section title="Eligibility & your account">
-        <p>Access is limited to approved Hacking Hub members and admins, and is granted via Google Sign-In. Membership status is controlled by Hacking Hub administrators. You're responsible for keeping your Google Account secure - don't share your account access with anyone else.</p>
+        <p>You must be 18 or older to be a Hacking Hub member. Access is limited to approved Hacking Hub members and admins, and is granted via Google Sign-In. Membership status is controlled by Hacking Hub administrators. You're responsible for keeping your Google Account secure - don't share your account access with anyone else.</p>
       </Section>
 
       <Section title="Membership & payments">
