@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPayfastCheckoutUrl } from '../../lib/payfast';
 import { quoteForDate } from '../../lib/dailyQuote';
-import { nextItemsMissingDeadline } from '../../lib/roadmapDeadlines';
+import { nextItemsMissingDeadline, nextRoadmapItems } from '../../lib/roadmapDeadlines';
+import NextStepCard from '../../components/NextStepCard';
 import RoadmapDeadlinesModal from '../../components/RoadmapDeadlinesModal';
 import CertDetailsModal from '../../components/CertDetailsModal';
 import ExamReadinessModal from '../../components/ExamReadinessModal';
@@ -2417,6 +2418,18 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
     if (roadmapUnlocks.advancedUnlocked) visiblePhases.add('Advanced');
     return nextItemsMissingDeadline(roadmapItems, visiblePhases);
   }, [loadingRoadmap, roadmapExcluded, isOnBreak, onboardingComplete, roadmapUnlocks, roadmapItems]);
+
+  // "Your next step" on the dashboard (NextStepCard): the first unfinished
+  // item in the phases the member can see, in My Roadmap order.
+  const nextStepItem = useMemo(() => {
+    if (loadingRoadmap || roadmapExcluded || roadmapItems.length === 0) return null;
+    const visiblePhases = new Set(['Core Foundations']);
+    if (roadmapUnlocks.specializationUnlocked) visiblePhases.add('Specialization');
+    if (roadmapUnlocks.projectsUnlocked) visiblePhases.add('Projects');
+    if (roadmapUnlocks.advancedUnlocked) visiblePhases.add('Advanced');
+    return nextRoadmapItems(roadmapItems, visiblePhases, 1)[0] || null;
+  }, [loadingRoadmap, roadmapExcluded, roadmapUnlocks, roadmapItems]);
+  const roadmapAllDone = !loadingRoadmap && roadmapItems.length > 0 && roadmapItems.every((i) => i.completed);
 
   const handleStartBreak = async (days) => {
     setStartingBreak(true);
@@ -6331,6 +6344,37 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             />
           )}
 
+          {!roadmapExcluded && (nextStepItem || roadmapAllDone) && (
+            <NextStepCard
+              item={nextStepItem}
+              allDone={!nextStepItem && roadmapAllDone}
+              steps={nextStepItem?.phase === 'Core Foundations' ? CORE_FOUNDATION_SUBTASKS[nextStepItem.title] || null : null}
+              doneKeys={(nextStepItem && roadmapSubtasks[nextStepItem.title]) || new Set()}
+              busyKey={nextStepItem && subtaskBusyKey?.startsWith(`${nextStepItem.title}::`) ? subtaskBusyKey.slice(nextStepItem.title.length + 2) : null}
+              description={nextStepItem ? ROADMAP_ITEM_DESCRIPTIONS[nextStepItem.title] || nextStepItem.detail || '' : ''}
+              resourceLink={nextStepItem ? ROADMAP_ITEM_LINKS[nextStepItem.title] || null : null}
+              coreDone={roadmapUnlocks.coreFoundationsDone}
+              unlockMin={SPECIALIZATION_UNLOCK_MIN}
+              specializationUnlocked={roadmapUnlocks.specializationUnlocked}
+              specializationEligible={roadmapUnlocks.specializationEligible}
+              onToggleStep={(key) => handleToggleSubtask(nextStepItem, key)}
+              onMarkDone={() => handleToggleMyRoadmapItem(nextStepItem)}
+              onOpenRoadmap={() => setActiveTab?.('roadmap')}
+              onStudy={() => {
+                // Point the study timer at this item (unless a session is
+                // already running) and take the member to it.
+                if (!studyRunning) {
+                  const vendorGroup = CERT_CATALOG_BY_VENDOR.find((g) => g.certs.includes(nextStepItem.title));
+                  setStudyCertVendor(vendorGroup ? vendorGroup.vendor : '__other__');
+                  setStudyCert(nextStepItem.title);
+                }
+                logPortalEvent('next_step_study_clicked', { title: nextStepItem.title }).catch(() => {});
+                setActiveTab?.('competitions');
+                setTimeout(() => document.getElementById('study-marathon')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+              }}
+            />
+          )}
+
           <GemmaWeeklyNote isMockSession={isMockSession} setActiveTab={setActiveTab} />
 
           {roadmapIsStale && !roadmapNudgeDismissed && (
@@ -8634,7 +8678,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
               leaderboard per that request. Opt-in: the timer and
               leaderboard both stay hidden behind a join step, same "Yes
               I'm In" pattern the competition above uses. */}
-          <div className="glass-card" style={{ marginBottom: '32px', border: '1px solid var(--accent-cyan)' }}>
+          <div id="study-marathon" className="glass-card" style={{ marginBottom: '32px', border: '1px solid var(--accent-cyan)', scrollMarginTop: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px', marginBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Timer size={24} color="var(--accent-cyan)" />
