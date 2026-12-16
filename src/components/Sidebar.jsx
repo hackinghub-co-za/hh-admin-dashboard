@@ -441,7 +441,6 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
         { id: 'roadmaps', label: 'Roadmaps', icon: Milestone },
         { id: 'accountability', label: 'Accountability Check-ins', icon: UserCheck },
         { id: 'weeklyupdates', label: 'Weekly Updates', icon: CalendarCheck },
-        { id: 'newmembers', label: 'New members', icon: UserPlus },
         { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
         { id: 'hubcup', label: 'Hub Cup', icon: Trophy },
         { id: 'labreviews', label: 'Lab Reviews', icon: FlaskConical },

@@ -837,6 +837,9 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   // 'grid' (the original flat card grid) or 'domain' (grouped by
   // Specialization track - see GroupedMemberDirectory).
   const [memberViewMode, setMemberViewMode] = useState('grid');
+  // Members tab: the roster, or New members (onboarding progress), which
+  // used to be its own sidebar tab.
+  const [membersSubTab, setMembersSubTab] = useState('all');
   const [showAddMemberModal, setShowAddMemberModal] = useState(false);
 
   // Refer a Friend submissions - real Supabase data for a real session, a
@@ -3820,8 +3823,27 @@ Pick new people to present next Sunday`;
         );
       };
 
+      const membersSubTabs = (
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+          {[['all', 'All members'], ['new', 'New members']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setMembersSubTab(id)} className={`btn ${membersSubTab === id ? 'btn-primary' : 'btn-secondary'}`} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      );
+      if (membersSubTab === 'new') {
+        return (
+          <div>
+            {membersSubTabs}
+            <NewMembersOnboarding isMockSession={isMockSession} />
+          </div>
+        );
+      }
+
       return (
         <div>
+          {membersSubTabs}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '32px', flexWrap: 'wrap' }}>
             <div>
               <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Members</h1>
@@ -4206,43 +4228,6 @@ Pick new people to present next Sunday`;
                     </div>
                   );
                 })}
-              </div>
-            )}
-          </div>
-
-          {/* Stale Roadmaps - active members whose roadmap hasn't been
-              touched in ROADMAP_STALE_AFTER_DAYS, so a coach can reach out
-              directly instead of relying only on the member's own in-app
-              nudge. Excludes anyone with no roadmap assigned yet - that's a
-              different problem (see staleRoadmaps above). */}
-          <div className="glass-card" style={{ marginBottom: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <Milestone size={18} color="var(--warning)" />
-              <h3 style={{ margin: 0 }}>Stale Roadmaps</h3>
-              {staleRoadmaps.length > 0 && (
-                <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>{staleRoadmaps.length}</span>
-              )}
-            </div>
-            {staleRoadmaps.length === 0 ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                No active member has gone {ROADMAP_STALE_AFTER_DAYS}+ days without touching their roadmap.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {staleRoadmaps.map(({ member, daysSinceTouch }) => (
-                  <div key={member.email} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{member.member}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{member.email} · {member.profile?.roadmapTrack || 'No track assigned'}</div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>{daysSinceTouch}d quiet</span>
-                      <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px' }} onClick={() => setSelectedMemberEmail(member.email)}>
-                        View
-                      </button>
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </div>
