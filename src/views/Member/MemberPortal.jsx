@@ -3,6 +3,7 @@ import { createPayfastCheckoutUrl } from '../../lib/payfast';
 import { quoteForDate } from '../../lib/dailyQuote';
 import { nextItemsMissingDeadline, nextRoadmapItems } from '../../lib/roadmapDeadlines';
 import NextStepCard from '../../components/NextStepCard';
+import NewcomerOfTheMonth from '../../components/NewcomerOfTheMonth';
 import RoadmapDeadlinesModal from '../../components/RoadmapDeadlinesModal';
 import CertDetailsModal from '../../components/CertDetailsModal';
 import ExamReadinessModal from '../../components/ExamReadinessModal';
@@ -6375,6 +6376,15 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             />
           )}
 
+          <NewcomerOfTheMonth
+            compact
+            isMockSession={isMockSession}
+            onOpen={() => {
+              setActiveTab?.('competitions');
+              setTimeout(() => document.getElementById('best-newcomer')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+            }}
+          />
+
           <GemmaWeeklyNote isMockSession={isMockSession} setActiveTab={setActiveTab} />
 
           {roadmapIsStale && !roadmapNudgeDismissed && (
@@ -8669,6 +8679,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             <p>The Study Marathon runs until Friday 18 December. From 23 November, log at least 5 hours a week to stay in. The top 3 win free merch. Next up, from Monday 18 January: the Hub Cup.</p>
           </div>
 
+          <NewcomerOfTheMonth isMockSession={isMockSession} />
           <HubCup user={user} isMockSession={isMockSession} directory={directory} />
 
           <YearEndAwards isMockSession={isMockSession} />

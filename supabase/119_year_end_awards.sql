@@ -316,3 +316,165 @@ BEGIN
 END;
 $$;
 GRANT EXECUTE ON FUNCTION public.get_award_winners() TO authenticated;
+
+-- =========================================================================
+-- BEST NEWCOMER OF THE MONTH (2026-12-16)
+-- =========================================================================
+-- Every month the members who joined that month are up for Best Newcomer,
+-- and every current member votes in the month's final week (the last 7
+-- days, South African time). Nominees: members (as _award_members() above)
+-- whose join date is from the 1st of the month up to the day voting opens;
+-- anyone joining in the final week is up next month. Join date: their
+-- manual start date, else their first real payment (PayFast or EFT, not a
+-- deposit or consultation), else their first sign-in. One vote per member
+-- per month, changeable until it closes, never for yourself. Most votes
+-- wins; a tie shares it. Results show from the day after voting closes.
+
+CREATE TABLE IF NOT EXISTS public.newcomer_votes (
+  month DATE NOT NULL,                -- first day of the month voted on
+  voter_email TEXT NOT NULL,
+  nominee_email TEXT NOT NULL,
+  reason TEXT CHECK (reason IS NULL OR char_length(reason) <= 300),
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now()),
+  PRIMARY KEY (month, voter_email),
+  CHECK (voter_email <> nominee_email)
+);
+ALTER TABLE public.newcomer_votes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins read newcomer votes" ON public.newcomer_votes;
+CREATE POLICY "admins read newcomer votes" ON public.newcomer_votes
+  FOR SELECT USING (public.is_admin(auth.uid()));
+
+CREATE OR REPLACE FUNCTION public._member_joined_on(p_email TEXT)
+RETURNS DATE LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(
+    m.manual_start_date,
+    (SELECT min(x.d) FROM (
+       SELECT (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.payfast_transactions p
+       WHERE lower(p.email) = m.email AND p.payment_status = 'COMPLETE' AND p.amount > 0
+         AND COALESCE(p.m_payment_id, '') NOT LIKE 'CONSULT-%'
+       UNION ALL
+       SELECT (e.date AT TIME ZONE 'Africa/Johannesburg')::date FROM public.eft_payments e
+       WHERE lower(e.email) = m.email AND e.status = 'COMPLETE' AND e.amount > 0 AND e.plan IS DISTINCT FROM 'Deposit') x),
+    (m.onboarded_at AT TIME ZONE 'Africa/Johannesburg')::date)
+  FROM public.member_profiles m WHERE m.email = lower(p_email);
+$$;
+REVOKE EXECUTE ON FUNCTION public._member_joined_on(TEXT) FROM PUBLIC, anon, authenticated;
+
+-- The month a date falls in: first day, voting opens (last 7 days), closes.
+CREATE OR REPLACE FUNCTION public._newcomer_window(p_day DATE, OUT month DATE, OUT opens_on DATE, OUT closes_on DATE)
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT date_trunc('month', p_day)::date,
+         (date_trunc('month', p_day) + interval '1 month - 7 days')::date,
+         (date_trunc('month', p_day) + interval '1 month - 1 day')::date;
+$$;
+
+CREATE OR REPLACE FUNCTION public._newcomer_nominees(p_month DATE)
+RETURNS TABLE (email TEXT, name TEXT, headshot_url TEXT, nominee_key TEXT, joined_on DATE)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT a.email, a.name, a.headshot_url, a.nominee_key, public._member_joined_on(a.email)
+  FROM public._award_members() a, public._newcomer_window(p_month) w
+  WHERE public._member_joined_on(a.email) >= w.month
+    AND public._member_joined_on(a.email) < w.opens_on;
+$$;
+REVOKE EXECUTE ON FUNCTION public._newcomer_nominees(DATE) FROM PUBLIC, anon, authenticated;
+
+-- Winners of a month: most votes, ties shared. Empty with no votes.
+CREATE OR REPLACE FUNCTION public._newcomer_winners(p_month DATE)
+RETURNS TABLE (name TEXT, headshot_url TEXT, votes INTEGER)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  WITH t AS (
+    SELECT v.nominee_email, count(*)::int AS votes FROM public.newcomer_votes v
+    WHERE v.month = p_month GROUP BY 1
+  )
+  SELECT COALESCE(NULLIF(btrim(m.full_name), ''), split_part(t.nominee_email, '@', 1)), m.headshot_url, t.votes
+  FROM t LEFT JOIN public.member_profiles m ON m.email = t.nominee_email
+  WHERE t.votes = (SELECT max(votes) FROM t)
+  ORDER BY 1;
+$$;
+REVOKE EXECUTE ON FUNCTION public._newcomer_winners(DATE) FROM PUBLIC, anon, authenticated;
+
+-- Member: this month's ballot and last month's winner.
+CREATE OR REPLACE FUNCTION public.get_newcomer_ballot()
+RETURNS JSONB
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_email TEXT := lower(auth.jwt() ->> 'email');
+  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
+  w RECORD;
+  v_prev DATE;
+BEGIN
+  IF v_email IS NULL OR NOT public.is_member_allowed(v_email) THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  SELECT * INTO w FROM public._newcomer_window(v_today);
+  v_prev := (w.month - interval '1 month')::date;
+  RETURN jsonb_build_object(
+    'month', w.month, 'opens_on', w.opens_on, 'closes_on', w.closes_on,
+    'phase', CASE WHEN v_today < w.opens_on THEN 'upcoming' ELSE 'open' END,
+    'can_vote', EXISTS (SELECT 1 FROM public._award_members() a WHERE a.email = v_email),
+    'nominees', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('key', n.nominee_key, 'name', n.name, 'headshot', n.headshot_url, 'joined', n.joined_on, 'me', n.email = v_email) ORDER BY n.joined_on, lower(n.name))
+      FROM public._newcomer_nominees(w.month) n), '[]'::jsonb),
+    'my_vote', (SELECT jsonb_build_object('key', 'm:' || md5(v.nominee_email), 'reason', v.reason)
+                FROM public.newcomer_votes v WHERE v.month = w.month AND v.voter_email = v_email),
+    'previous', jsonb_build_object('month', v_prev, 'winners', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('name', x.name, 'headshot', x.headshot_url, 'votes', x.votes))
+      FROM public._newcomer_winners(v_prev) x), '[]'::jsonb))
+  );
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_newcomer_ballot() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_newcomer_ballot() TO authenticated;
+
+-- Member: vote (or change your vote) during the final week.
+CREATE OR REPLACE FUNCTION public.cast_newcomer_vote(p_nominee_key TEXT, p_reason TEXT DEFAULT NULL)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_email TEXT := lower(auth.jwt() ->> 'email');
+  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
+  w RECORD;
+  v_nominee TEXT;
+BEGIN
+  IF v_email IS NULL OR NOT EXISTS (SELECT 1 FROM public._award_members() a WHERE a.email = v_email) THEN
+    RAISE EXCEPTION 'Only current members can vote.';
+  END IF;
+  SELECT * INTO w FROM public._newcomer_window(v_today);
+  IF v_today < w.opens_on THEN
+    RAISE EXCEPTION 'Voting opens on %.', to_char(w.opens_on, 'FMDD FMMonth');
+  END IF;
+  SELECT n.email INTO v_nominee FROM public._newcomer_nominees(w.month) n WHERE n.nominee_key = p_nominee_key;
+  IF v_nominee IS NULL THEN RAISE EXCEPTION 'That member is not up for Best Newcomer this month.'; END IF;
+  IF v_nominee = v_email THEN RAISE EXCEPTION 'You can''t vote for yourself.'; END IF;
+  INSERT INTO public.newcomer_votes (month, voter_email, nominee_email, reason)
+  VALUES (w.month, v_email, v_nominee, NULLIF(btrim(COALESCE(p_reason, '')), ''))
+  ON CONFLICT (month, voter_email) DO UPDATE
+    SET nominee_email = EXCLUDED.nominee_email, reason = EXCLUDED.reason, updated_at = timezone('utc'::text, now());
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.cast_newcomer_vote(TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cast_newcomer_vote(TEXT, TEXT) TO authenticated;
+
+-- Admin: a month's nominees with vote counts and reasons, and turnout.
+CREATE OR REPLACE FUNCTION public.get_newcomer_results(p_month DATE DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  w RECORD;
+BEGIN
+  IF NOT public.is_admin(auth.uid()) THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  SELECT * INTO w FROM public._newcomer_window(COALESCE(p_month, (now() AT TIME ZONE 'Africa/Johannesburg')::date));
+  RETURN jsonb_build_object(
+    'month', w.month, 'opens_on', w.opens_on, 'closes_on', w.closes_on,
+    'voters', (SELECT count(*) FROM public.newcomer_votes WHERE month = w.month),
+    'nominees', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'name', n.name, 'joined', n.joined_on,
+        'votes', (SELECT count(*) FROM public.newcomer_votes v WHERE v.month = w.month AND v.nominee_email = n.email),
+        'reasons', COALESCE((SELECT jsonb_agg(v.reason) FROM public.newcomer_votes v WHERE v.month = w.month AND v.nominee_email = n.email AND v.reason IS NOT NULL), '[]'::jsonb))
+        ORDER BY (SELECT count(*) FROM public.newcomer_votes v WHERE v.month = w.month AND v.nominee_email = n.email) DESC, lower(n.name))
+      FROM public._newcomer_nominees(w.month) n), '[]'::jsonb)
+  );
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_newcomer_results(DATE) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_newcomer_results(DATE) TO authenticated;

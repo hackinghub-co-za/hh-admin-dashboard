@@ -3,6 +3,7 @@ import { fetchPastCalendarEvents, fetchCalendarEvents } from '../../lib/googleCa
 import CertDetailsModal from '../../components/CertDetailsModal';
 import MemberProfileModal from '../../components/MemberProfileModal';
 import HubCupAdmin from '../../components/HubCupAdmin';
+import NewcomerAwardAdmin from '../../components/NewcomerAwardAdmin';
 import RetentionCard from '../../components/RetentionCard';
 import AddMemberModal from '../../components/AddMemberModal';
 import RecordEftPaymentModal from '../../components/RecordEftPaymentModal';
@@ -4360,7 +4361,12 @@ Pick new people to present next Sunday`;
 
     case 'awards':
       // Live vote totals and reasons: founder only.
-      return isFounder ? <YearEndAwardsAdmin isMockSession={isMockSession} /> : null;
+      return isFounder ? (
+        <>
+          <NewcomerAwardAdmin isMockSession={isMockSession} />
+          <YearEndAwardsAdmin isMockSession={isMockSession} />
+        </>
+      ) : null;
 
     // Accountability: check-ins and Weekly Updates (which used to be its own
     // sidebar tab). Weekly updates: founder and community managers.
