@@ -8384,7 +8384,7 @@ Pick new people to present next Sunday`;
             </div>
           </div>
 
-          <UpcomingEftPayments members={memberRoster} isMockSession={isMockSession} />
+          <UpcomingEftPayments members={memberRoster} isMockSession={isMockSession} onOpenMember={(email) => setSelectedMemberEmail(email)} />
 
           {/* Revenue Distribution & Net Profit Analytics */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
@@ -8650,6 +8650,21 @@ Pick new people to present next Sunday`;
               </table>
             )}
           </div>
+
+          {/* Opened from a name on the Payment Plans card. */}
+          {selectedMember && (
+            <MemberProfileModal
+              member={selectedMember}
+              profile={selectedMember.profile}
+              onSave={handleSaveMemberProfile}
+              onDelete={handleDeleteMemberProfile}
+              onSetExpectedTotalPayment={handleSetExpectedTotalPayment}
+              savingExpectedTotalPayment={savingExpectedTotalPayment}
+              onClose={() => setSelectedMemberEmail(null)}
+              today={today}
+              isMockSession={isMockSession}
+            />
+          )}
         </div>
       );
     }

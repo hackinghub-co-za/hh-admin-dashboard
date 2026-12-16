@@ -24,7 +24,33 @@ const emptyForm = { email: '', frequency: 'monthly', paymentDay: '1', monthlyAmo
  * much, how many payments are left, and who has missed their last due date.
  * Plans are set here; payments come in from PayFast or Record EFT.
  */
-export default function UpcomingEftPayments({ members = [], isMockSession = false }) {
+const SORTS = [
+  { id: 'nextDue', label: 'Next due date' },
+  { id: 'amount', label: 'Amount, largest first' },
+  { id: 'balance', label: 'Balance left, largest first' },
+  { id: 'paymentsLeft', label: 'Payments left, most first' },
+  { id: 'lastPaid', label: 'Last paid, oldest first' },
+  { id: 'name', label: 'Name, A to Z' },
+];
+
+// Late plans first unless sorting by name, then the chosen order.
+function sortRows(rows, sortBy) {
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
+  const keyed = {
+    nextDue: (a, b) => (a.nextDue || '').localeCompare(b.nextDue || ''),
+    amount: (a, b) => (b.amountDue || 0) - (a.amountDue || 0),
+    balance: (a, b) => (b.moneyOwed || 0) - (a.moneyOwed || 0),
+    paymentsLeft: (a, b) => (b.paymentsLeft ?? -1) - (a.paymentsLeft ?? -1),
+    lastPaid: (a, b) => (a.lastPaidOn || '').localeCompare(b.lastPaidOn || ''),
+    name: byName,
+  }[sortBy] || byName;
+  return [...rows].sort((a, b) => {
+    if (sortBy !== 'name' && a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+    return keyed(a, b) || byName(a, b);
+  });
+}
+
+export default function UpcomingEftPayments({ members = [], isMockSession = false, onOpenMember }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(!isMockSession);
@@ -33,6 +59,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   const [saving, setSaving] = useState(false);
   const [blocking, setBlocking] = useState({ enabled: false, daysLate: 3, paused: new Set() });
   const [savingBlocking, setSavingBlocking] = useState(false);
+  const [sortBy, setSortBy] = useState('nextDue');
 
   const load = useCallback(async () => {
     if (isMockSession) return;
@@ -246,6 +273,12 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No payment plans yet.</p>
       ) : (
         <div style={{ overflowX: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', marginBottom: '8px' }}>
+            <label htmlFor="eftplan-sort" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Sort by</label>
+            <select id="eftplan-sort" className="form-input" value={sortBy} onChange={(e) => setSortBy(e.target.value)} style={{ width: 'auto', padding: '6px 10px', fontSize: '0.8rem' }}>
+              {SORTS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+          </div>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
@@ -258,12 +291,18 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {sortRows(rows, sortBy).map((r) => {
                 const days = daysFromToday(r.nextDue);
                 return (
                   <tr key={r.email} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
                     <td style={cell}>
-                      <div style={{ fontWeight: 600 }}>{r.name}</div>
+                      {onOpenMember ? (
+                        <button type="button" onClick={() => onOpenMember(r.email)} title="Open member profile" style={{ font: 'inherit', fontWeight: 600, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-primary)', textAlign: 'left', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: '3px' }}>
+                          {r.name}
+                        </button>
+                      ) : (
+                        <div style={{ fontWeight: 600 }}>{r.name}</div>
+                      )}
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{r.email}</div>
                       {r.notes && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>{r.notes}</div>}
                       {blocking.paused.has(r.email.toLowerCase()) && <span className="badge badge-danger" style={{ fontSize: '0.65rem', marginTop: '4px', display: 'inline-block' }}>Access paused</span>}
