@@ -208,6 +208,8 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   const [roadmapMemberEmail, setRoadmapMemberEmail] = useState(null);
   const [roadmapMemberSearch, setRoadmapMemberSearch] = useState('');
   const [roadmapTrackFilter, setRoadmapTrackFilter] = useState('All');
+  // Roadmaps member list quick filter: all | approval | quiet | notrack.
+  const [roadmapQuickFilter, setRoadmapQuickFilter] = useState('all');
   const [roadmapItems, setRoadmapItems] = useState([]);
   const [loadingRoadmapItems, setLoadingRoadmapItems] = useState(false);
   const [roadmapItemsError, setRoadmapItemsError] = useState(null);
@@ -4386,8 +4388,11 @@ Pick new people to present next Sunday`;
       // member already mid-track who later lapses/leaves keeps their existing
       // roadmap data untouched; they just won't show up here to pick again).
       const activeRoadmapRoster = memberRoster.filter((m) => m.status === 'Active');
+      const quietDaysByEmail = Object.fromEntries(staleRoadmaps.map(({ member, daysSinceTouch }) => [member.email.toLowerCase(), daysSinceTouch]));
       const filteredRoadmapRoster = activeRoadmapRoster.filter((m) =>
         (roadmapTrackFilter === 'All' || (m.profile?.roadmapTrack || 'Not Assigned') === roadmapTrackFilter) &&
+        (roadmapQuickFilter !== 'quiet' || quietDaysByEmail[m.email.toLowerCase()] !== undefined) &&
+        (roadmapQuickFilter !== 'notrack' || (m.profile?.roadmapTrack || 'Not Assigned') === 'Not Assigned') &&
         (m.member.toLowerCase().includes(roadmapMemberSearch.toLowerCase()) ||
           m.email.toLowerCase().includes(roadmapMemberSearch.toLowerCase()))
       );
@@ -4481,6 +4486,11 @@ Pick new people to present next Sunday`;
         .filter(({ member, doneCount }) => doneCount >= SPECIALIZATION_UNLOCK_MIN && !member.profile?.roadmapFoundationsApproved)
         .sort((a, b) => b.doneCount - a.doneCount);
 
+      const awaitingEmails = new Set(awaitingApprovalMembers.map(({ member }) => member.email.toLowerCase()));
+      const listedRoadmapRoster = roadmapQuickFilter === 'approval'
+        ? filteredRoadmapRoster.filter((m) => awaitingEmails.has(m.email.toLowerCase()))
+        : filteredRoadmapRoster;
+
       const phaseGroups = ROADMAP_PHASES.map((phase) => ({
         phase,
         categories: [...new Set(roadmapItems.filter((i) => i.phase === phase).map((i) => i.category))].map((category) => ({
@@ -4526,121 +4536,140 @@ Pick new people to present next Sunday`;
             </div>
           )}
 
-          {/* Overview - the numbers worth seeing the moment the tab opens. */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+          {/* Waiting on you: members who've done enough Core Foundations
+              to unlock Specialization and need your approval. */}
+          {awaitingApprovalMembers.length > 0 && (
+            <div style={{ marginBottom: '20px', padding: '14px 18px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--warning-rgb), 0.07)', border: '1px solid rgba(var(--warning-rgb), 0.3)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', fontWeight: 700 }}>
+                <ListChecks size={18} color="var(--warning)" /> {awaitingApprovalMembers.length} waiting for your approval to start Specialization
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                {awaitingApprovalMembers.map(({ member, doneCount }) => (
+                  <div key={member.email} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 6px 6px 12px', borderRadius: '999px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
+                    <button type="button" onClick={() => loadRoadmapForMember(member.email)} style={{ font: 'inherit', fontWeight: 600, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-primary)' }}>{member.member}</button>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{doneCount}/{CORE_FOUNDATIONS_CATALOG.length}</span>
+                    <button type="button" className="btn btn-primary" style={{ fontSize: '0.72rem', padding: '4px 10px', borderRadius: '999px' }} disabled={savingFoundationsApproval} onClick={() => handleToggleFoundationsApproval(member.email, true)}>Approve</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Overview */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px', marginBottom: '24px' }}>
             {[
               { label: 'Active members', value: roadmapOverview.active, note: `${roadmapOverview.withRoadmap} have a roadmap` },
-              { label: 'On a track', value: roadmapOverview.withTrack, note: roadmapOverview.withoutTrack ? `${roadmapOverview.withoutTrack} still need one` : 'Everyone has one' },
+              { label: 'On a track', value: roadmapOverview.withTrack, note: roadmapOverview.withoutTrack ? `${roadmapOverview.withoutTrack} still need one` : 'Everyone has one', filter: roadmapOverview.withoutTrack ? 'notrack' : null },
               { label: 'Average progress', value: roadmapOverview.averageProgress === null ? '-' : `${roadmapOverview.averageProgress}%`, note: `${roadmapOverview.finished} finished` },
               { label: 'Specialization open', value: roadmapOverview.specializationOpen, note: 'approved to start' },
-              { label: 'Awaiting approval', value: awaitingApprovalMembers.length, note: 'ready for you to approve', warn: awaitingApprovalMembers.length > 0 },
-              { label: 'Gone quiet', value: roadmapOverview.quiet, note: `no activity in ${ROADMAP_STALE_AFTER_DAYS}+ days`, warn: roadmapOverview.quiet > 0 },
-            ].map((t) => (
-              <div key={t.label} className="glass-card" style={{ padding: '16px' }}>
-                <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: '6px' }}>{t.label}</div>
-                <div style={{ fontSize: '1.8rem', fontWeight: 700, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums', color: t.warn ? 'var(--warning)' : 'var(--text-primary)' }}>{t.value}</div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>{t.note}</div>
-              </div>
-            ))}
-          </div>
-
-          {/* Breakdown of active members per specialization track - click a
-              chip to filter the member picker down to just that track. */}
-          <div className="glass-card" style={{ marginBottom: '20px' }}>
-            <h3 style={{ fontSize: '0.95rem', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Milestone size={16} color="var(--accent-cyan)" /> Active Members by Track
-              <span style={{ fontSize: '0.75rem', fontWeight: 400, color: 'var(--text-primary)' }}>· click to filter</span>
-            </h3>
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              {roadmapTrackCounts.map(({ track, count }) => (
-                <button
-                  key={track}
-                  onClick={() => setRoadmapTrackFilter((prev) => (prev === track ? 'All' : track))}
-                  className="hover-glow"
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', borderRadius: 'var(--border-radius-md)',
-                    background: roadmapTrackFilter === track ? 'rgba(var(--accent-rgb), 0.1)' : 'rgba(var(--overlay-rgb), 0.02)',
-                    border: '1px solid ' + (roadmapTrackFilter === track ? 'var(--accent-cyan)' : 'var(--border-color)'),
-                    cursor: 'pointer', font: 'inherit', color: 'inherit',
-                  }}
+              { label: 'Gone quiet', value: roadmapOverview.quiet, note: `no activity in ${ROADMAP_STALE_AFTER_DAYS}+ days`, warn: roadmapOverview.quiet > 0, filter: roadmapOverview.quiet ? 'quiet' : null },
+            ].map((t) => {
+              const Tag = t.filter ? 'button' : 'div';
+              return (
+                <Tag
+                  key={t.label}
+                  type={t.filter ? 'button' : undefined}
+                  onClick={t.filter ? () => setRoadmapQuickFilter((f) => (f === t.filter ? 'all' : t.filter)) : undefined}
+                  title={t.filter ? 'Show these members in the list' : undefined}
+                  style={{ textAlign: 'left', font: 'inherit', color: 'inherit', cursor: t.filter ? 'pointer' : 'default', padding: '14px 16px', borderRadius: 'var(--border-radius-md)', background: 'var(--bg-secondary)', border: '1px solid ' + (t.filter && roadmapQuickFilter === t.filter ? 'var(--accent-cyan)' : 'var(--border-color)') }}
                 >
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>{track}</span>
-                  {trackAverageProgress(track) !== null && <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>avg {trackAverageProgress(track)}%</span>}
-                  <span className={`badge ${track === 'Not Assigned' ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: '0.7rem' }}>{count}</span>
-                </button>
-              ))}
-            </div>
+                  <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>{t.label}</div>
+                  <div style={{ fontSize: '1.6rem', fontWeight: 700, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', color: t.warn ? 'var(--warning)' : 'var(--text-primary)' }}>{t.value}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{t.note}</div>
+                </Tag>
+              );
+            })}
           </div>
 
-          {/* Search by name or email - narrows the list below, and Enter
-              opens the first match. */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(var(--overlay-rgb), 0.02)', padding: '12px 16px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
-            <Search size={18} color="var(--text-muted)" />
-            <input
-              type="text"
-              aria-label="Search members by name or email"
-              placeholder="Search a member by name or email to open their roadmap..."
-              value={roadmapMemberSearch}
-              onChange={(e) => setRoadmapMemberSearch(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && filteredRoadmapRoster.length > 0) loadRoadmapForMember(filteredRoadmapRoster[0].email); }}
-              style={{ background: 'none', border: 'none', color: 'var(--text-primary)', fontSize: '0.95rem', outline: 'none', width: '100%' }}
-            />
-            {roadmapMemberSearch && (
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{filteredRoadmapRoster.length} match{filteredRoadmapRoster.length === 1 ? '' : 'es'}</span>
-            )}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: '20px', alignItems: 'flex-start' }}>
-            {/* Member picker */}
-            <div className="glass-card" style={{ padding: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 340px) 1fr', gap: '20px', alignItems: 'flex-start' }}>
+            {/* Member list: search, track, quick filters */}
+            <div className="glass-card" style={{ padding: '16px', position: 'sticky', top: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '1rem' }}>Members</h3>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{listedRoadmapRoster.length} shown</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', background: 'rgba(var(--overlay-rgb), 0.02)', marginBottom: '10px' }}>
+                <Search size={15} color="var(--text-muted)" />
+                <input
+                  type="text"
+                  aria-label="Search members by name or email"
+                  placeholder="Search name or email"
+                  value={roadmapMemberSearch}
+                  onChange={(e) => setRoadmapMemberSearch(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && listedRoadmapRoster.length > 0) loadRoadmapForMember(listedRoadmapRoster[0].email); }}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-primary)', fontSize: '0.85rem', outline: 'none', width: '100%' }}
+                />
+              </div>
               <select
                 className="form-input"
+                aria-label="Filter by track"
                 value={roadmapTrackFilter}
                 onChange={(e) => setRoadmapTrackFilter(e.target.value)}
-                style={{ fontSize: '0.82rem', marginBottom: '14px' }}
+                style={{ fontSize: '0.82rem', marginBottom: '10px', padding: '8px 10px' }}
               >
-                <option value="All">All Tracks</option>
-                {ROADMAP_TRACKS.map((t) => <option key={t} value={t}>{t}</option>)}
+                <option value="All">All tracks ({activeRoadmapRoster.length})</option>
+                {roadmapTrackCounts.map(({ track, count }) => (
+                  <option key={track} value={track}>{track} ({count}){trackAverageProgress(track) !== null ? ` · avg ${trackAverageProgress(track)}%` : ''}</option>
+                ))}
               </select>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '520px', overflowY: 'auto' }}>
-                {filteredRoadmapRoster.length === 0 && (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-primary)', padding: '8px 4px' }}>No active members on this track.</p>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                {[
+                  ['all', 'All'],
+                  ['approval', `Needs approval (${awaitingApprovalMembers.length})`],
+                  ['quiet', `Gone quiet (${roadmapOverview.quiet})`],
+                  ['notrack', `No track (${roadmapOverview.withoutTrack})`],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setRoadmapQuickFilter(id)}
+                    style={{ font: 'inherit', fontSize: '0.72rem', padding: '4px 10px', borderRadius: '999px', cursor: 'pointer', border: '1px solid ' + (roadmapQuickFilter === id ? 'var(--accent-cyan)' : 'var(--border-color)'), background: roadmapQuickFilter === id ? 'rgba(var(--accent-rgb), 0.12)' : 'transparent', color: roadmapQuickFilter === id ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: 'calc(100vh - 300px)', minHeight: '240px', overflowY: 'auto', margin: '0 -6px', padding: '0 6px' }}>
+                {listedRoadmapRoster.length === 0 && (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', padding: '8px 4px' }}>No members match.</p>
                 )}
-                {filteredRoadmapRoster.map((m) => {
+                {listedRoadmapRoster.map((m) => {
                   const pct = getRoadmapProgressPct(m.email);
+                  const key = m.email.toLowerCase();
+                  const selected = roadmapMemberEmail?.toLowerCase() === key;
+                  const track = m.profile?.roadmapTrack && m.profile.roadmapTrack !== 'Not Assigned' ? m.profile.roadmapTrack : null;
+                  const quietDays = quietDaysByEmail[key];
+                  const needsApproval = awaitingEmails.has(key);
                   return (
                     <button
                       key={m.email}
+                      type="button"
                       onClick={() => loadRoadmapForMember(m.email)}
-                      className="hover-glow"
                       style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'flex-start',
-                        gap: '2px',
-                        padding: '10px 12px',
-                        borderRadius: 'var(--border-radius-sm)',
-                        border: '1px solid ' + (roadmapMemberEmail?.toLowerCase() === m.email.toLowerCase() ? 'var(--accent-cyan)' : 'var(--border-color)'),
-                        background: roadmapMemberEmail?.toLowerCase() === m.email.toLowerCase() ? 'rgba(var(--accent-rgb), 0.06)' : 'rgba(var(--overlay-rgb), 0.01)',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        width: '100%',
+                        display: 'flex', alignItems: 'center', gap: '10px', width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit',
+                        padding: '9px 10px', borderRadius: 'var(--border-radius-sm)', cursor: 'pointer',
+                        border: '1px solid ' + (selected ? 'var(--accent-cyan)' : 'transparent'),
+                        background: selected ? 'rgba(var(--accent-rgb), 0.08)' : 'transparent',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
-                        <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>{m.member}</span>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: pct === null ? 'var(--text-muted)' : pct === 100 ? 'var(--success)' : 'var(--accent-cyan)', flexShrink: 0 }}>
-                          {pct === null ? '—' : `${pct}%`}
+                      <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(var(--accent-rgb), 0.12)', color: 'var(--accent-cyan)' }}>
+                        {(m.member || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
+                      </span>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '0.85rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.member}</span>
+                          {needsApproval && <span title="Waiting for your approval" style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--warning)', flexShrink: 0 }} />}
                         </span>
-                      </div>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                        <span className="badge badge-warning" style={{ fontSize: '0.62rem' }}>
-                          {m.profile?.roadmapTrack && m.profile.roadmapTrack !== 'Not Assigned' ? m.profile.roadmapTrack : 'No track assigned'}
+                        <span style={{ display: 'block', fontSize: '0.72rem', color: track ? 'var(--text-secondary)' : 'var(--warning)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {track || 'No track yet'}{quietDays !== undefined ? ` · quiet ${quietDays}d` : ''}
                         </span>
-                        <span className="badge badge-warning" style={{ fontSize: '0.62rem' }}>
-                          {m.profile?.jobReadiness || 'Not Started'}
+                        <span style={{ display: 'block', height: '4px', borderRadius: '2px', background: 'var(--bg-tertiary)', marginTop: '5px', overflow: 'hidden' }}>
+                          <span style={{ display: 'block', height: '100%', width: `${pct || 0}%`, background: pct === 100 ? 'var(--success)' : 'var(--accent-cyan)' }} />
                         </span>
-                      </div>
+                      </span>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, flexShrink: 0, width: '36px', textAlign: 'right', color: pct === null ? 'var(--text-muted)' : pct === 100 ? 'var(--success)' : 'var(--text-primary)' }}>
+                        {pct === null ? '—' : `${pct}%`}
+                      </span>
                     </button>
                   );
                 })}
@@ -4650,17 +4679,26 @@ Pick new people to present next Sunday`;
             {/* Selected member's roadmap */}
             <div className="glass-card" style={{ padding: '24px' }}>
               {!roadmapSelected ? (
-                <p style={{ color: 'var(--text-primary)', fontSize: '0.9rem' }}>Search for a member above, or pick one on the left, to open their roadmap, assign a track and build their checklist.</p>
+                <div style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-secondary)' }}>
+                  <Milestone size={36} color="var(--accent-cyan)" style={{ marginBottom: '12px' }} />
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>Pick a member</div>
+                  <div style={{ fontSize: '0.85rem' }}>Choose someone on the left to see their roadmap, set their track and build their checklist.</div>
+                </div>
               ) : (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap', marginBottom: '20px' }}>
-                    <div>
-                      <h3 style={{ fontSize: '1.2rem', marginBottom: '4px' }}>{roadmapSelected.member}</h3>
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>{roadmapSelected.email}</p>
-                    </div>
-                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: 700, background: 'rgba(var(--accent-rgb), 0.12)', color: 'var(--accent-cyan)' }}>
+                        {(roadmapSelected.member || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
+                      </span>
                       <div>
-                        <label style={{ display: 'block', fontSize: '0.75rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Track</label>
+                        <h3 style={{ fontSize: '1.25rem', margin: 0 }}>{roadmapSelected.member}</h3>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>{roadmapSelected.email}</p>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.72rem', marginBottom: '4px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Track</label>
                         <select
                           className="form-input"
                           value={roadmapSelected.profile?.roadmapTrack || 'Not Assigned'}
@@ -4670,7 +4708,7 @@ Pick new people to present next Sunday`;
                         </select>
                       </div>
                       <div>
-                        <label style={{ display: 'block', fontSize: '0.75rem', marginBottom: '6px', color: 'var(--text-primary)' }}>Cloud</label>
+                        <label style={{ display: 'block', fontSize: '0.72rem', marginBottom: '4px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Cloud</label>
                         <select
                           className="form-input"
                           value={roadmapSelected.profile?.cloudPlatform || 'Azure'}
@@ -4685,9 +4723,9 @@ Pick new people to present next Sunday`;
                   {/* 1-on-1 log - manually recorded here since real bookings
                       (a live Google Calendar link) leave no trace in
                       Supabase at all. See oneOnOneLogsData.js's header. */}
-                  <div className="glass-card" style={{ background: 'rgba(var(--overlay-rgb), 0.02)', marginBottom: '20px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                      <h4 style={{ margin: 0, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ padding: '12px 14px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--border-color)', background: 'rgba(var(--overlay-rgb), 0.02)', marginBottom: '24px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <Users size={14} color="var(--accent-cyan)" /> 1-on-1 History
                       </h4>
                       {!isMockSession && !showLogOneOnOneForm && (
@@ -4744,7 +4782,8 @@ Pick new people to present next Sunday`;
                   ) : (
                     <>
                       {roadmapItems.length > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                          <span style={{ fontSize: '1.4rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', minWidth: '56px' }}>{roadmapProgress}%</span>
                           <div style={{ flex: 1, height: '8px', background: 'var(--bg-tertiary)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div style={{ width: `${roadmapProgress}%`, height: '100%', background: 'linear-gradient(to right, var(--accent-cyan), var(--accent-purple))', borderRadius: '4px' }}></div>
                           </div>
@@ -4756,9 +4795,12 @@ Pick new people to present next Sunday`;
                         <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontStyle: 'italic', marginBottom: '20px' }}>No checklist items yet.</p>
                       ) : (
                         phaseGroups.map((g) => (
-                          <div key={g.phase} style={{ marginBottom: '20px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-                              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-primary)' }}>{g.phase}</div>
+                          <div key={g.phase} style={{ marginBottom: '24px', paddingLeft: '14px', borderLeft: '3px solid rgba(var(--accent-rgb), 0.35)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                              <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{g.phase}</div>
+                              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                {g.categories.reduce((n, c) => n + c.items.filter((i) => i.completed).length, 0)}/{g.categories.reduce((n, c) => n + c.items.length, 0)} done
+                              </span>
                               {g.phase === 'Core Foundations' && (
                                 <span className={`badge ${coreFoundationsMet ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: '0.62rem' }}>
                                   {coreFoundationsDone}/{CORE_FOUNDATIONS_CATALOG.length} Foundation Certs
@@ -4789,10 +4831,10 @@ Pick new people to present next Sunday`;
                             </div>
                             {g.categories.map((c) => (
                               <div key={c.category} style={{ marginBottom: '14px' }}>
-                                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>{c.category}</div>
+                                <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>{c.category}</div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                   {c.items.map((item) => (
-                                    <div key={item.id} style={{ padding: '10px 12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--overlay-rgb), 0.01)', border: '1px solid var(--border-color)' }}>
+                                    <div key={item.id} style={{ padding: '10px 12px', borderRadius: 'var(--border-radius-sm)', background: item.completed ? 'rgba(var(--success-rgb), 0.04)' : 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid ' + (item.completed ? 'rgba(var(--success-rgb), 0.2)' : 'var(--border-color)') }}>
                                       {editingRoadmapItemId === item.id ? (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -4909,16 +4951,16 @@ Pick new people to present next Sunday`;
                                               href={ROADMAP_ITEM_LINKS[item.title]}
                                               target="_blank"
                                               rel="noopener noreferrer"
-                                              className="btn btn-secondary"
-                                              style={{ fontSize: '0.72rem', padding: '5px 9px', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none', flexShrink: 0 }}
+                                              title="Open the link or resource for this item"
+                                              style={{ fontSize: '0.75rem', color: 'var(--accent-cyan)', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none', flexShrink: 0 }}
                                             >
-                                              <ExternalLink size={12} /> Open Link / Resource
+                                              <ExternalLink size={13} /> Resource
                                             </a>
                                           )}
-                                          <button onClick={() => startEditRoadmapItem(item)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)', flexShrink: 0 }} aria-label="Edit item">
+                                          <button onClick={() => startEditRoadmapItem(item)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', flexShrink: 0 }} aria-label="Edit item" title="Edit">
                                             <Pencil size={15} />
                                           </button>
-                                          <button onClick={() => handleDeleteRoadmapItem(item)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', flexShrink: 0 }} aria-label="Delete item">
+                                          <button onClick={() => handleDeleteRoadmapItem(item)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', flexShrink: 0 }} aria-label="Delete item" title="Delete">
                                             <Trash2 size={15} />
                                           </button>
                                         </div>
@@ -5012,43 +5054,6 @@ Pick new people to present next Sunday`;
             </div>
           </div>
 
-          {/* Roadmaps Awaiting Approval - every active member who's hit the
-              Specialization completion count, across the whole roster, not
-              just whoever happens to be selected above. Previously this was
-              only visible one member at a time, by opening each roadmap to
-              check. */}
-          <div className="glass-card" style={{ marginTop: '20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-              <ListChecks size={18} color="var(--warning)" />
-              <h3 style={{ margin: 0 }}>Roadmaps Awaiting Approval</h3>
-              {awaitingApprovalMembers.length > 0 && (
-                <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>{awaitingApprovalMembers.length}</span>
-              )}
-            </div>
-            {awaitingApprovalMembers.length === 0 ? (
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>Nothing waiting on you right now.</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {awaitingApprovalMembers.map(({ member, doneCount }) => (
-                  <div key={member.email} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{member.member}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)' }}>{member.email} · {member.profile?.roadmapTrack || 'No track assigned'}</div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>{doneCount}/{CORE_FOUNDATIONS_CATALOG.length} Core Foundations</span>
-                      <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px' }} onClick={() => loadRoadmapForMember(member.email)}>
-                        View
-                      </button>
-                      <button className="btn btn-primary" style={{ fontSize: '0.78rem', padding: '6px 12px' }} disabled={savingFoundationsApproval} onClick={() => handleToggleFoundationsApproval(member.email, true)}>
-                        Approve
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       );
     }
