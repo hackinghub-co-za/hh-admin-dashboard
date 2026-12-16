@@ -170,7 +170,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE
   v_email TEXT := lower(auth.jwt() ->> 'email');
-  v_today DATE := (timezone('utc'::text, now()))::date;
+  -- South African calendar day (was UTC, which put late-night sessions on
+  -- the wrong day for streaks).
+  v_today DATE := (now() AT TIME ZONE 'Africa/Johannesburg')::date;
   v_last_date DATE;
   v_streak INTEGER;
 BEGIN
@@ -186,7 +188,10 @@ BEGIN
     RAISE EXCEPTION 'Join Study Hours before logging a session.';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.study_leaderboard WHERE email = v_email AND eliminated_at IS NOT NULL) THEN
+  -- Eliminated members are refused only while the Study Marathon runs (to
+  -- 18 December 2026); after it everyone logs again (2026-12-16).
+  IF now() < TIMESTAMPTZ '2026-12-19 00:00:00+02'
+     AND EXISTS (SELECT 1 FROM public.study_leaderboard WHERE email = v_email AND eliminated_at IS NOT NULL) THEN
     RAISE EXCEPTION 'You have been eliminated from the Study Marathon, so new sessions no longer count.';
   END IF;
 

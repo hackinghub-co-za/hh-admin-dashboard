@@ -3549,7 +3549,10 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
   }, [isMockSession]);
 
   const hasJoinedStudyHours = studyLeaderboard.some((row) => row.email === user?.email);
-  const isEliminatedFromStudyMarathon = studyLeaderboard.some((row) => row.email === user?.email && row.eliminated);
+  // Eliminations only apply while the Study Marathon runs (to 18 December
+  // 2026); after it everyone can time and log sessions again.
+  const [studyMarathonRunning] = useState(() => Date.now() < new Date('2026-12-19T00:00:00+02:00').getTime());
+  const isEliminatedFromStudyMarathon = studyMarathonRunning && studyLeaderboard.some((row) => row.email === user?.email && row.eliminated);
 
   const handleStudyHoursJoinToggle = async () => {
     const displayName = user?.user_metadata?.full_name || user?.email || 'You';
@@ -3617,7 +3620,12 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
   // plain honor system (log_study_session re-validates planned_minutes
   // server-side too, so this can't be spoofed into logging more than the
   // timer actually offered).
-  const handleCompleteStudySession = useCallback(async () => {
+  //
+  // sessionKey is the session's end time. With the portal open in more than
+  // one tab, every tab runs the same saved timer and reaches zero together;
+  // only the first to claim the key (under a cross-tab lock) logs it, so a
+  // second tab no longer fails with "too soon after your last one".
+  const handleCompleteStudySession = useCallback(async (sessionKey) => {
     setStudyRunning(false);
     // Put the clock back at full length. It used to stay at 00:00, so the
     // next Start saw "no time left" and logged another full session at once.
@@ -3632,8 +3640,18 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
       setStudyWeekMinutes((prev) => ({ ...prev, [(user?.email || '').toLowerCase()]: (prev[(user?.email || '').toLowerCase()] || 0) + studyDurationMinutes }));
       return;
     }
-    try {
+    const markerKey = `hh-study-logged:${user?.email || 'guest'}`;
+    const logOnce = async () => {
+      try {
+        if (sessionKey && localStorage.getItem(markerKey) === String(sessionKey)) return;
+        if (sessionKey) localStorage.setItem(markerKey, String(sessionKey));
+      } catch { /* storage blocked: just log */ }
       await logStudySession(studyCert || null, studyDurationMinutes);
+    };
+    try {
+      if (navigator.locks?.request) await navigator.locks.request('hh-study-log', logOnce);
+      else await logOnce();
+      setStudyError(null);
       setStudyLeaderboard(await fetchStudyLeaderboard());
       fetchStudyWeekMinutes().then(setStudyWeekMinutes).catch(() => {});
     } catch (err) {
@@ -3664,7 +3682,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
         studyCompletingRef.current = true;
         setStudyEndsAt(null);
         saveStudyTimer(null);
-        Promise.resolve(handleCompleteStudySession()).finally(() => { studyCompletingRef.current = false; });
+        Promise.resolve(handleCompleteStudySession(studyEndsAt)).finally(() => { studyCompletingRef.current = false; });
       }
     };
     tick();
@@ -3677,6 +3695,37 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
       document.removeEventListener('visibilitychange', tick);
     };
   }, [studyRunning, studyEndsAt, handleCompleteStudySession, saveStudyTimer]);
+
+  // Keep every open portal tab on the same timer: starting, pausing,
+  // resetting or finishing in one tab updates the others.
+  const studyDurationRef = useRef(studyDurationMinutes);
+  useEffect(() => { studyDurationRef.current = studyDurationMinutes; }, [studyDurationMinutes]);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== studyTimerStorageKey) return;
+      let value;
+      try { value = JSON.parse(e.newValue || 'null'); } catch { value = null; }
+      if (value?.endsAt) {
+        setStudyDurationMinutes(value.durationMinutes);
+        setStudyEndsAt(value.endsAt);
+        setStudySecondsLeft(Math.max(0, Math.ceil((value.endsAt - Date.now()) / 1000)));
+        setStudyRunning(true);
+      } else if (value?.pausedSecondsLeft) {
+        setStudyRunning(false);
+        setStudyEndsAt(null);
+        setStudyDurationMinutes(value.durationMinutes);
+        setStudySecondsLeft(value.pausedSecondsLeft);
+      } else {
+        // Reset, or finished and logged in another tab.
+        setStudyRunning(false);
+        setStudyEndsAt(null);
+        setStudySecondsLeft(studyDurationRef.current * 60);
+        if (!isMockSession) fetchStudyLeaderboard().then(setStudyLeaderboard).catch(() => {});
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [studyTimerStorageKey, isMockSession]);
 
   const handleStudyStartPause = () => {
     if (studyRunning) {

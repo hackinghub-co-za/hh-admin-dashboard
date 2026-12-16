@@ -55,6 +55,16 @@ export async function optOutOfStudyHours() {
  * CERT_CATALOG_BY_VENDOR vendor-then-cert picker Cert Calendar already
  * uses, "Other" included. */
 export async function logStudySession(cert, plannedMinutes) {
-  const { error } = await supabase.rpc('log_study_session', { p_cert: cert || null, p_planned_minutes: plannedMinutes });
+  const call = () => supabase.rpc('log_study_session', { p_cert: cert || null, p_planned_minutes: plannedMinutes });
+  // A session often ends in a background tab, where the browser slows the
+  // sign-in refresh down, so the token can be stale by then. getSession()
+  // refreshes an expired one first; an auth error still gets one retry
+  // after a forced refresh.
+  await supabase.auth.getSession();
+  let { error } = await call();
+  if (error && /jwt|token|expired|not authenticated|401/i.test(`${error.message} ${error.code}`)) {
+    await supabase.auth.refreshSession();
+    ({ error } = await call());
+  }
   if (error) throw error;
 }
