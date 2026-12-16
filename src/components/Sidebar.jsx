@@ -44,6 +44,9 @@ import { LATEST_RELEASE_VERSION } from '../data/releaseNotes';
 import { getStoredTheme, storeTheme, applyTheme } from '../lib/theme';
 import { fetchAdminNotifications, markNotificationRead, markAllNotificationsRead } from '../lib/adminNotificationsData';
 
+// The Community Events tab groups these staff views (AdminDashboard.jsx).
+const COMMUNITY_EVENT_TABS = ['meetups', 'hubcup', 'matchmaker', 'community-content'];
+
 const LAST_SEEN_RELEASE_KEY = 'hh_last_seen_release';
 
 // Icon-only rail - every interactive item reveals its label as a tooltip on
@@ -438,11 +441,9 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
         { id: 'awards', label: 'Year-End Awards', icon: Trophy },
         { id: 'roadmaps', label: 'Roadmaps', icon: Milestone },
         { id: 'accountability', label: 'Accountability', icon: UserCheck },
-        { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
-        { id: 'hubcup', label: 'Hub Cup', icon: Trophy },
+        { id: 'community', label: 'Community Events', icon: Calendar },
         { id: 'labreviews', label: 'Lab Reviews', icon: FlaskConical },
         { id: 'gemmaadmin', label: 'Gemma', icon: MessageCircleHeart },
-        { id: 'meetups', label: 'Meetups & Events', icon: Calendar },
         { id: 'jobs', label: 'Job Board', icon: Briefcase },
         { id: 'merch', label: 'Merch Orders', icon: ShoppingBag },
         { id: 'hubscore', label: 'Hub Score Claims', icon: Award },
@@ -450,7 +451,6 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
         { id: 'certifications', label: 'Cert Calendar', icon: GraduationCap },
         { id: 'finances', label: 'Finances', icon: DollarSign },
         { id: 'insights', label: 'Insights', icon: BarChart3 },
-        { id: 'community-content', label: 'Community Content', icon: Megaphone },
         { id: 'team', label: 'Team & Org Chart', icon: UserCog },
       ]
     : viewRole === 'community_manager'
@@ -459,14 +459,11 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
         { id: 'tasks', label: 'Tasks', icon: ListTodo },
         { id: 'accountability', label: 'Accountability', icon: UserCheck },
         { id: 'newmembers', label: 'New members', icon: UserPlus },
-        { id: 'matchmaker', label: 'Matchmaker', icon: Handshake },
-        { id: 'hubcup', label: 'Hub Cup', icon: Trophy },
+        { id: 'community', label: 'Community Events', icon: Calendar },
         { id: 'labreviews', label: 'Lab Reviews', icon: FlaskConical },
         { id: 'gemmaadmin', label: 'Gemma', icon: MessageCircleHeart },
-        { id: 'meetups', label: 'Meetups & Events', icon: Calendar },
         { id: 'jobs', label: 'Job Board', icon: Briefcase },
         { id: 'certifications', label: 'Cert Calendar', icon: GraduationCap },
-        { id: 'community-content', label: 'Community Content', icon: Megaphone },
       ]
     : viewRole === 'mentor'
     ? [
@@ -580,7 +577,7 @@ export default function Sidebar({ user, activeTab, setActiveTab, onLogout, onRep
             id={item.id}
             icon={item.icon}
             label={item.label}
-            active={activeTab === item.id}
+            active={activeTab === item.id || (item.id === 'community' && COMMUNITY_EVENT_TABS.includes(activeTab))}
             hoveredId={hoveredId}
             onHover={setHoveredId}
             onLeave={() => setHoveredId(null)}

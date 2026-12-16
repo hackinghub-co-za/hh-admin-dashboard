@@ -2942,7 +2942,8 @@ Pick new people to present next Sunday`;
   };
 
   // RENDER SECTIONS BASED ON ACTIVE TAB
-  switch (activeTab) {
+  const renderTab = (tab) => {
+  switch (tab) {
     case 'dashboard': {
       // Admin Overview below is founder-only - churn rate, revenue per
       // member, monthly revenue trend, none of which is a community_manager
@@ -8422,4 +8423,30 @@ Pick new people to present next Sunday`;
         </div>
       );
   }
+  };
+
+  // Community Events groups Meetups & Events, the Hub Cup, Matchmaker and
+  // Community Content under one sidebar entry, with a bar to move between
+  // them. Mentors only have Meetups & Events, so they get no bar.
+  const COMMUNITY_EVENT_TABS = [
+    { id: 'meetups', label: 'Meetups & Events' },
+    { id: 'hubcup', label: 'Hub Cup' },
+    { id: 'matchmaker', label: 'Matchmaker' },
+    { id: 'community-content', label: 'Community Content' },
+  ];
+  const effectiveTab = activeTab === 'community' ? 'meetups' : activeTab;
+  const content = renderTab(effectiveTab);
+  if (role === 'mentor' || !COMMUNITY_EVENT_TABS.some((t) => t.id === effectiveTab)) return content;
+  return (
+    <div>
+      <div role="tablist" aria-label="Community Events" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '24px' }}>
+        {COMMUNITY_EVENT_TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={effectiveTab === t.id} onClick={() => setActiveTab(t.id)} className={`btn ${effectiveTab === t.id ? 'btn-primary' : 'btn-secondary'}`} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {content}
+    </div>
+  );
 }
