@@ -160,3 +160,18 @@ UPDATE public.job_board SET track = 'Cybersecurity Analyst' WHERE id = 5 AND tra
 -- back up on its own through repeated failures. Same real regression this
 -- fixed in cert_calendar (024_cert_calendar.sql) on 2026-09-15.
 SELECT setval(pg_get_serial_sequence('public.job_board', 'id'), GREATEST((SELECT COALESCE(max(id), 0) FROM public.job_board), 5), true);
+
+-- =========================================================================
+-- AUTO-REMOVE OLD LISTINGS (2026-12-16): every day at 02:15 UTC (04:15
+-- SAST) delete listings posted more than 90 days ago, the same rule as the
+-- admin Job Board tab's "Remove older than 90 days" button.
+-- =========================================================================
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'job-board-expire-daily') THEN
+    PERFORM cron.unschedule('job-board-expire-daily');
+  END IF;
+  PERFORM cron.schedule('job-board-expire-daily', '15 2 * * *',
+    $job$DELETE FROM public.job_board WHERE posted_date < (now() AT TIME ZONE 'Africa/Johannesburg')::date - 90$job$);
+END $$;
