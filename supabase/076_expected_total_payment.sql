@@ -68,7 +68,8 @@ BEGIN
 
   SELECT
     COALESCE((SELECT SUM(amount) FROM public.payfast_transactions WHERE email = p_email AND payment_status = 'COMPLETE'), 0)
-    + COALESCE((SELECT SUM(amount) FROM public.eft_payments WHERE email = p_email AND status = 'COMPLETE'), 0)
+    + COALESCE((SELECT SUM(amount) FROM public.eft_payments WHERE email = p_email AND status = 'COMPLETE'
+                AND plan IS DISTINCT FROM 'Deposit'), 0)  -- R300 deposits sit outside the total (2026-12-16)
   INTO v_paid;
 
   PERFORM set_config('hh.recomputing_money_owed', 'true', true);
@@ -248,6 +249,7 @@ AS $$
            (SELECT max(x.d) FROM (
               SELECT (e.date AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.eft_payments e
               WHERE lower(e.email) = pl.email AND e.status = 'COMPLETE' AND e.amount > 0
+                AND e.plan IS DISTINCT FROM 'Deposit'
               UNION ALL
               SELECT (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date FROM public.payfast_transactions p
               WHERE lower(p.email) = pl.email AND p.payment_status = 'COMPLETE' AND p.amount > 0) x) AS paid

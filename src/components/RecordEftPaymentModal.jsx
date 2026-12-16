@@ -187,7 +187,7 @@ export default function RecordEftPaymentModal({ members = [], onSave, onClose })
             <span>
               This is a waiting-list deposit
               <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Saves the payment only. No portal access or welcome email until you press Start membership on the Intakes page.
+                Saved as a deposit, outside their package total. No portal access or welcome email until you press Start membership on the Intakes page.
               </span>
             </span>
           </label>

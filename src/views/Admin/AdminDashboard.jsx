@@ -2494,7 +2494,9 @@ Pick new people to present next Sunday`;
       member: form.member.trim(),
       email: form.email.trim(),
       type: 'Funds Received',
-      plan: form.plan,
+      // A deposit is saved as plan 'Deposit' so it stays outside the member's
+      // package total (076_expected_total_payment.sql).
+      plan: form.isDeposit ? 'Deposit' : form.plan,
       amount,
       fee: 0,
       net: amount,
