@@ -2857,9 +2857,15 @@ Pick new people to present next Sunday`;
   const forecastDayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const eftPlanEmails = new Set(eftPlans.map((pl) => pl.email.toLowerCase()));
   const leftEmails = new Set(memberRoster.filter((m) => m.status === 'Left').map((m) => m.email.toLowerCase()));
+  // A weekly plan falls due on every remaining week's day this month.
+  const duesLeftThisMonth = (pl) => {
+    if (!(pl.nextDue || '').startsWith(currentMonth)) return 0;
+    if (pl.frequency !== 'weekly') return 1;
+    return Math.floor((monthEnd.getDate() - Number(pl.nextDue.slice(8, 10))) / 7) + 1;
+  };
   const eftDueThisMonth = eftPlans
-    .filter((pl) => !pl.overdue && (pl.nextDue || '').startsWith(currentMonth))
-    .reduce((acc, pl) => acc + (pl.amountDue || 0), 0);
+    .filter((pl) => !pl.overdue)
+    .reduce((acc, pl) => acc + (pl.amountDue || 0) * duesLeftThisMonth(pl), 0);
   const eftOverdue = eftPlans.filter((pl) => pl.overdue).reduce((acc, pl) => acc + (pl.amountDue || 0), 0);
   const latestPayfastByEmail = new Map();
   revenuePayments
@@ -8227,9 +8233,9 @@ Pick new people to present next Sunday`;
               </h2>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <span>{zar(receivedThisMonth)} received so far</span>
-                <span>+ {zar(eftDueThisMonth)} EFT plans still due</span>
+                <span>+ {zar(eftDueThisMonth)} payment plans still due</span>
                 <span>+ {zar(payfastExpected)} PayFast renewals ({payfastRenewals.length})</span>
-                {eftOverdue > 0 && <span style={{ color: 'var(--danger)' }}>{zar(eftOverdue)} overdue EFT, not counted</span>}
+                {eftOverdue > 0 && <span style={{ color: 'var(--danger)' }}>{zar(eftOverdue)} overdue on plans, not counted</span>}
               </div>
             </div>
 

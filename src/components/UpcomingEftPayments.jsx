@@ -14,12 +14,15 @@ const daysFromToday = (iso) => {
   return Math.round((new Date(iso) - t) / 86400000);
 };
 
-const emptyForm = { email: '', paymentDay: '1', monthlyAmount: '', startsOn: today(), notes: '' };
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const scheduleText = (r) => (r.frequency === 'weekly' ? `every ${WEEKDAYS[r.paymentDay - 1]}` : `the ${ordinal(r.paymentDay)} monthly`);
+
+const emptyForm = { email: '', frequency: 'monthly', paymentDay: '1', monthlyAmount: '', startsOn: today(), notes: '' };
 
 /**
- * Members paying by EFT on a fixed day each month: who's due next, how much,
- * how many payments are left, and who has missed their last due date.
- * Plans are set here; payments themselves are still recorded with Record EFT.
+ * Members paying on a fixed day each month or each week: who's due next, how
+ * much, how many payments are left, and who has missed their last due date.
+ * Plans are set here; payments come in from PayFast or Record EFT.
  */
 export default function UpcomingEftPayments({ members = [], isMockSession = false }) {
   const [rows, setRows] = useState([]);
@@ -35,7 +38,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
       setRows(await fetchUpcomingEftPayments());
       setError(null);
     } catch (err) {
-      setError(err.message || 'Could not load EFT payment plans.');
+      setError(err.message || 'Could not load payment plans.');
     } finally {
       setLoading(false);
     }
@@ -46,14 +49,14 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
     let alive = true;
     fetchUpcomingEftPayments()
       .then((data) => { if (alive) { setRows(data); setError(null); } })
-      .catch((err) => { if (alive) setError(err.message || 'Could not load EFT payment plans.'); })
+      .catch((err) => { if (alive) setError(err.message || 'Could not load payment plans.'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [isMockSession]);
 
   const openNew = () => { setForm(emptyForm); setMemberQuery(''); };
   const openEdit = (r) => {
-    setForm({ email: r.email, paymentDay: String(r.paymentDay), monthlyAmount: String(r.monthlyAmount), startsOn: r.startsOn, notes: r.notes });
+    setForm({ email: r.email, frequency: r.frequency, paymentDay: String(r.paymentDay), monthlyAmount: String(r.monthlyAmount), startsOn: r.startsOn, notes: r.notes });
     setMemberQuery(`${r.name} (${r.email})`);
   };
 
@@ -67,8 +70,9 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   const submit = async (e) => {
     e.preventDefault();
     const day = Number(form.paymentDay);
-    if (!form.email || !day || day < 1 || day > 31 || !(Number(form.monthlyAmount) > 0)) {
-      setError('Pick a member, a day from 1 to 31 and a monthly amount.');
+    const maxDay = form.frequency === 'weekly' ? 7 : 31;
+    if (!form.email || !day || day < 1 || day > maxDay || !(Number(form.monthlyAmount) > 0)) {
+      setError(form.frequency === 'weekly' ? 'Pick a member, a weekday and an amount.' : 'Pick a member, a day from 1 to 31 and an amount.');
       return;
     }
     setSaving(true);
@@ -84,7 +88,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   };
 
   const remove = async (r) => {
-    if (!window.confirm(`Remove ${r.name}'s EFT payment plan? Their payments and balance stay as they are.`)) return;
+    if (!window.confirm(`Remove ${r.name}'s payment plan? Their payments and balance stay as they are.`)) return;
     try {
       await removeEftPaymentPlan(r.email);
       await load();
@@ -116,15 +120,15 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Landmark size={20} color="var(--accent-cyan)" />
-          <h3 style={{ margin: 0 }}>Upcoming EFT Payments</h3>
+          <h3 style={{ margin: 0 }}>Payment Plans</h3>
           {overdueCount > 0 && <span className="badge badge-danger">{overdueCount} overdue</span>}
         </div>
         <button type="button" className="btn btn-secondary" onClick={openNew} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Plus size={14} /> Add EFT plan
+          <Plus size={14} /> Add plan
         </button>
       </div>
       <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 16px' }}>
-        Members who pay by EFT on a set day each month. A plan with a total ends by itself once it's paid off. Record each payment with Record EFT as usual. From January, members will get an email reminder 3 days before each due date, and a nudge 3 days after a missed one.
+        Members who pay on a set day each month or each week, by EFT or PayFast. A plan with a total ends by itself once it's paid off. PayFast payments count automatically; record EFTs with Record EFT as usual. From January, members on a monthly plan will get an email reminder 3 days before each due date, and everyone gets a nudge 3 days after a missed one.
         {rows.length > 0 && <> Expected in the next 30 days: <strong style={{ color: 'var(--text-primary)' }}>{rand(dueIn30)}</strong>.</>}
       </p>
 
@@ -160,11 +164,24 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
             </datalist>
           </div>
           <div>
-            <label style={label} htmlFor="eftplan-day">Pays on day</label>
-            <input id="eftplan-day" type="number" min="1" max="31" className="form-input" value={form.paymentDay} onChange={(e) => setForm({ ...form, paymentDay: e.target.value })} />
+            <label style={label} htmlFor="eftplan-frequency">How often</label>
+            <select id="eftplan-frequency" className="form-input" value={form.frequency} onChange={(e) => setForm({ ...form, frequency: e.target.value, paymentDay: e.target.value === 'weekly' ? '5' : '1' })}>
+              <option value="monthly">Monthly</option>
+              <option value="weekly">Weekly</option>
+            </select>
           </div>
           <div>
-            <label style={label} htmlFor="eftplan-amount">Monthly amount (R)</label>
+            <label style={label} htmlFor="eftplan-day">{form.frequency === 'weekly' ? 'Pays every' : 'Pays on day'}</label>
+            {form.frequency === 'weekly' ? (
+              <select id="eftplan-day" className="form-input" value={form.paymentDay} onChange={(e) => setForm({ ...form, paymentDay: e.target.value })}>
+                {WEEKDAYS.map((d, i) => <option key={d} value={String(i + 1)}>{d}</option>)}
+              </select>
+            ) : (
+              <input id="eftplan-day" type="number" min="1" max="31" className="form-input" value={form.paymentDay} onChange={(e) => setForm({ ...form, paymentDay: e.target.value })} />
+            )}
+          </div>
+          <div>
+            <label style={label} htmlFor="eftplan-amount">{form.frequency === 'weekly' ? 'Weekly' : 'Monthly'} amount (R)</label>
             <input id="eftplan-amount" type="number" min="0" step="0.01" className="form-input" value={form.monthlyAmount} onChange={(e) => setForm({ ...form, monthlyAmount: e.target.value })} />
           </div>
           <div>
@@ -188,7 +205,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
       {loading ? (
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Loading…</p>
       ) : rows.length === 0 ? (
-        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No EFT payment plans yet.</p>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No payment plans yet.</p>
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
@@ -218,7 +235,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
                       )}
                       <div style={{ fontWeight: 600, color: 'var(--accent-cyan)', marginTop: r.overdue ? '4px' : 0 }}>{r.nextDue}</div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                        {days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`} · the {ordinal(r.paymentDay)} monthly
+                        {days === 0 ? 'Today' : `In ${days} day${days === 1 ? '' : 's'}`} · {scheduleText(r)}
                       </div>
                     </td>
                     <td style={{ ...cell, fontWeight: 700 }}>{rand(r.amountDue)}</td>
@@ -229,7 +246,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
                           <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{r.paymentsLeft} payment{r.paymentsLeft === 1 ? '' : 's'} left</div>
                         </>
                       ) : (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ongoing monthly</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Ongoing {r.frequency === 'weekly' ? 'weekly' : 'monthly'}</span>
                       )}
                     </td>
                     <td style={cell}>{r.lastPaidOn || '—'}</td>

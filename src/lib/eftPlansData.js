@@ -1,6 +1,7 @@
-// EFT payment plans (supabase/076_expected_total_payment.sql, 2026-12-02):
-// members who pay by EFT on a fixed day of the month. Admin only; shown on
-// the Finances tab as "Upcoming EFT Payments".
+// Payment plans (supabase/076_expected_total_payment.sql, 2026-12-02):
+// members who pay on a fixed day each month, or each week (paymentDay is
+// then an ISO weekday, 5 = Friday). Any completed payment, EFT or PayFast,
+// counts. Admin only; shown on the Finances tab as "Payment Plans".
 
 import { supabase } from './supabase';
 
@@ -25,17 +26,19 @@ export async function fetchUpcomingEftPayments() {
     overdue: !!r.overdue,
     missedDue: r.missed_due,
     notes: r.notes || '',
+    frequency: r.frequency || 'monthly',
   }));
 }
 
 /** Creates or changes a member's plan. */
-export async function saveEftPaymentPlan({ email, paymentDay, monthlyAmount, startsOn, notes }) {
+export async function saveEftPaymentPlan({ email, paymentDay, monthlyAmount, startsOn, notes, frequency }) {
   const { error } = await supabase.rpc('set_eft_payment_plan', {
     p_email: email.trim().toLowerCase(),
     p_payment_day: Number(paymentDay),
     p_monthly_amount: Number(monthlyAmount),
     p_starts_on: startsOn || null,
     p_notes: notes || null,
+    p_frequency: frequency === 'weekly' ? 'weekly' : 'monthly',
   });
   if (error) throw error;
 }

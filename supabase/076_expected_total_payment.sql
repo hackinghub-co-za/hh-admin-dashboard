@@ -164,6 +164,14 @@ CREATE TABLE IF NOT EXISTS public.eft_payment_plans (
   created_by TEXT,
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
 );
+-- Weekly plans (2026-12-16): frequency 'weekly' means payment_day is an
+-- ISO weekday (1 = Monday ... 7 = Sunday) and monthly_amount is the amount
+-- each week. Plans cover PayFast payers too (any completed payment counts),
+-- so the admin card is called Payment plans.
+ALTER TABLE public.eft_payment_plans ADD COLUMN IF NOT EXISTS frequency TEXT NOT NULL DEFAULT 'monthly';
+ALTER TABLE public.eft_payment_plans DROP CONSTRAINT IF EXISTS eft_payment_plans_frequency_check;
+ALTER TABLE public.eft_payment_plans ADD CONSTRAINT eft_payment_plans_frequency_check
+  CHECK (frequency IN ('monthly', 'weekly') AND (frequency = 'monthly' OR payment_day BETWEEN 1 AND 7));
 ALTER TABLE public.eft_payment_plans ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "admins manage eft payment plans" ON public.eft_payment_plans;
 CREATE POLICY "admins manage eft payment plans" ON public.eft_payment_plans
@@ -178,8 +186,11 @@ RETURNS DATE LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- Admin: create or change a plan, or remove it with p_payment_day NULL.
+-- p_frequency 'weekly' takes p_payment_day as an ISO weekday (5 = Friday).
+DROP FUNCTION IF EXISTS public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT);
 CREATE OR REPLACE FUNCTION public.set_eft_payment_plan(p_email TEXT, p_payment_day INTEGER, p_monthly_amount NUMERIC,
-                                                       p_starts_on DATE DEFAULT NULL, p_notes TEXT DEFAULT NULL)
+                                                       p_starts_on DATE DEFAULT NULL, p_notes TEXT DEFAULT NULL,
+                                                       p_frequency TEXT DEFAULT 'monthly')
 RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
@@ -196,35 +207,42 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.member_profiles m WHERE m.email = v_email) THEN
     RAISE EXCEPTION 'No member profile for %', v_email;
   END IF;
-  INSERT INTO public.eft_payment_plans (email, payment_day, monthly_amount, starts_on, notes, created_by)
+  INSERT INTO public.eft_payment_plans (email, payment_day, monthly_amount, starts_on, notes, created_by, frequency)
   VALUES (v_email, p_payment_day, p_monthly_amount,
           COALESCE(p_starts_on, (now() AT TIME ZONE 'Africa/Johannesburg')::date),
-          NULLIF(btrim(COALESCE(p_notes, '')), ''), lower(auth.jwt() ->> 'email'))
+          NULLIF(btrim(COALESCE(p_notes, '')), ''), lower(auth.jwt() ->> 'email'),
+          COALESCE(p_frequency, 'monthly'))
   ON CONFLICT (email) DO UPDATE SET
-    payment_day = EXCLUDED.payment_day, monthly_amount = EXCLUDED.monthly_amount,
+    payment_day = EXCLUDED.payment_day, monthly_amount = EXCLUDED.monthly_amount, frequency = EXCLUDED.frequency,
     starts_on = EXCLUDED.starts_on, notes = EXCLUDED.notes, updated_at = timezone('utc'::text, now());
 END;
 $$;
-GRANT EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) TO authenticated;
-REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT, TEXT) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, DATE, TEXT, TEXT) FROM PUBLIC, anon;
 
 -- Every live plan with its next due date and amount, overdue ones first,
 -- as of p_today. A plan is overdue when its most recent due date (on or
 -- after starts_on) has passed with no completed payment, EFT or PayFast,
--- from 5 days before it onwards (refunds, which are negative, don't count).
+-- from 5 days before it onwards (3 days for weekly plans; refunds, which
+-- are negative, don't count).
 -- Plans for members who have left, or who have paid their expected total in
 -- full, aren't listed. Internal: get_upcoming_eft_payments() (admins) and
 -- get_eft_reminders_due() (the reminder cron) read it.
+DROP FUNCTION IF EXISTS public.get_upcoming_eft_payments();
 DROP FUNCTION IF EXISTS public._eft_plan_schedule(DATE);
 CREATE FUNCTION public._eft_plan_schedule(p_today DATE)
 RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
                expected_total NUMERIC, money_owed NUMERIC, amount_due NUMERIC, payments_left INTEGER,
-               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT)
+               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT,
+               frequency TEXT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
   WITH base AS (
     SELECT pl.email AS em, COALESCE(NULLIF(btrim(m.full_name), ''), pl.email) AS nm,
            pl.payment_day AS pday, pl.monthly_amount AS amt, pl.starts_on AS since, pl.notes AS nt,
+           pl.frequency AS freq,
+           -- weekly: this week's due day on or after today
+           p_today + ((pl.payment_day - extract(isodow FROM p_today)::int + 7) % 7) AS wk_next,
            m.expected_total_payment AS total, COALESCE(m.money_owed, 0) AS owed,
            public._eft_due_in_month(p_today, pl.payment_day) AS due_this,
            (SELECT max(x.d) FROM (
@@ -239,19 +257,22 @@ AS $$
   ),
   dated AS (
     SELECT b.*,
-           CASE WHEN p_today <= b.due_this THEN b.due_this
+           CASE WHEN b.freq = 'weekly' THEN b.wk_next
+                WHEN p_today <= b.due_this THEN b.due_this
                 ELSE public._eft_due_in_month((p_today + interval '1 month')::date, b.pday) END AS nxt,
-           CASE WHEN p_today <= b.due_this THEN public._eft_due_in_month((p_today - interval '1 month')::date, b.pday)
-                ELSE b.due_this END AS prv
+           CASE WHEN b.freq = 'weekly' THEN b.wk_next - 7
+                WHEN p_today <= b.due_this THEN public._eft_due_in_month((p_today - interval '1 month')::date, b.pday)
+                ELSE b.due_this END AS prv,
+           CASE WHEN b.freq = 'weekly' THEN 3 ELSE 5 END AS grace
     FROM base b
   ),
   flagged AS (
-    SELECT d.*, (d.prv >= d.since AND (d.paid IS NULL OR d.paid < d.prv - 5)) AS late FROM dated d
+    SELECT d.*, (d.prv >= d.since AND (d.paid IS NULL OR d.paid < d.prv - d.grace)) AS late FROM dated d
   )
   SELECT f.em, f.nm, f.pday, f.amt, f.since, f.total, f.owed,
          CASE WHEN f.total IS NOT NULL THEN LEAST(f.amt, f.owed) ELSE f.amt END,
          CASE WHEN f.total IS NOT NULL THEN ceil(f.owed / f.amt)::int END,
-         f.nxt, f.paid, f.late, CASE WHEN f.late THEN f.prv END, f.nt
+         f.nxt, f.paid, f.late, CASE WHEN f.late THEN f.prv END, f.nt, f.freq
   FROM flagged f
   WHERE f.total IS NULL OR f.owed > 0
   ORDER BY f.late DESC, f.nxt, f.nm;
@@ -262,7 +283,8 @@ REVOKE EXECUTE ON FUNCTION public._eft_plan_schedule(DATE) FROM PUBLIC, anon, au
 CREATE OR REPLACE FUNCTION public.get_upcoming_eft_payments()
 RETURNS TABLE (email TEXT, full_name TEXT, payment_day INTEGER, monthly_amount NUMERIC, starts_on DATE,
                expected_total NUMERIC, money_owed NUMERIC, amount_due NUMERIC, payments_left INTEGER,
-               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT)
+               next_due DATE, last_paid_on DATE, overdue BOOLEAN, missed_due DATE, notes TEXT,
+               frequency TEXT)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
 AS $$
 BEGIN
@@ -279,6 +301,7 @@ GRANT EXECUTE ON FUNCTION public.get_upcoming_eft_payments() TO authenticated;
 -- runs daily at 07:00 SAST and emails members on a plan:
 --   'upcoming' - 3 days before a due date (or later, up to the day itself,
 --                if a run was missed), unless they've already paid for it.
+--                Monthly plans only: weekly payers would get one every week.
 --   'overdue'  - from 3 days after a missed due date, once per due date.
 -- Each send is logged here so nobody gets the same reminder twice. Siya
 -- gets one summary email per run that had anything in it.
@@ -310,7 +333,7 @@ AS $$
     SELECT s.email, s.full_name, 'upcoming'::text AS kind, s.next_due AS due_date, s.amount_due AS amount,
            s.money_owed, s.expected_total, s.payments_left
     FROM s, t
-    WHERE NOT s.overdue AND s.amount_due > 0
+    WHERE NOT s.overdue AND s.amount_due > 0 AND s.frequency = 'monthly'
       AND s.next_due >= s.starts_on
       AND s.next_due - t.d BETWEEN 0 AND 3
       AND (s.last_paid_on IS NULL OR s.last_paid_on < s.next_due - 5)
