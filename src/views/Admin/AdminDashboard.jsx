@@ -68,7 +68,7 @@ import {
 } from '../../lib/communityContentData';
 import { fetchAllSuggestedContent, addSuggestedContent, updateSuggestedContent, deleteSuggestedContent } from '../../lib/suggestedContentData';
 import { fetchCommunityEvents, approveCommunityEvent, deleteCommunityEvent, createCommunityEvent, updateCommunityEvent, updateEventRecording, fetchEventAgenda, updateEventAgenda, uploadEventImage } from '../../lib/eventsData';
-import { fetchJobBoard, addJobListing, deleteJobListing, notifyJobRecommendationMatches } from '../../lib/jobBoardData';
+import { fetchJobBoard, addJobListing, deleteJobListing, deleteJobListingsOlderThan, notifyJobRecommendationMatches } from '../../lib/jobBoardData';
 import { fetchAllMerchOrders, updateMerchOrderStatus } from '../../lib/merchStoreData';
 import { fetchAllHubScoreClaims, updateHubScoreClaimStatus, fetchAllHubScoreReviewRequests, updateHubScoreReviewRequestStatus } from '../../lib/hubScoreData';
 import { HUB_SCORE_TIERS } from '../../lib/hubScoreTiers';
@@ -1415,6 +1415,10 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   const [loadingJobListings, setLoadingJobListings] = useState(!isMockSession);
   const [jobListingsError, setJobListingsError] = useState(null);
   const [showAddJobForm, setShowAddJobForm] = useState(false);
+  // Job Board tab: the listings, or the Talent Pool (founder only), which
+  // used to be its own sidebar tab.
+  const [jobsSubTab, setJobsSubTab] = useState('listings');
+  const [removingOldJobs, setRemovingOldJobs] = useState(false);
   const [newJob, setNewJob] = useState({ title: '', company: '', location: '', type: JOB_TYPES[0], salary: '', description: '', tags: '', track: '', link: '' });
 
   useEffect(() => {
@@ -1447,6 +1451,24 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
     }
     setNewJob({ title: '', company: '', location: '', type: JOB_TYPES[0], salary: '', description: '', tags: '', track: '', link: '' });
     setShowAddJobForm(false);
+  };
+
+  // Listings older than JOB_MAX_AGE_DAYS are stale: one click removes them all.
+  const JOB_MAX_AGE_DAYS = 90;
+  const jobAgeDays = (job) => (job.posted ? Math.floor((today - new Date(`${job.posted}T00:00:00`)) / 86400000) : null);
+  const handleRemoveOldJobs = async () => {
+    const old = jobListings.filter((j) => jobAgeDays(j) > JOB_MAX_AGE_DAYS);
+    if (!old.length) return;
+    if (!window.confirm(`Remove ${old.length} listing${old.length === 1 ? '' : 's'} posted more than ${JOB_MAX_AGE_DAYS} days ago? Members won't see them any more. This can't be undone.`)) return;
+    setRemovingOldJobs(true);
+    try {
+      if (!isMockSession) await deleteJobListingsOlderThan(JOB_MAX_AGE_DAYS);
+      setJobListings((prev) => prev.filter((j) => !(jobAgeDays(j) > JOB_MAX_AGE_DAYS)));
+    } catch (err) {
+      setJobListingsError(friendlyErrorMessage(err));
+    } finally {
+      setRemovingOldJobs(false);
+    }
   };
 
   const handleDeleteJob = async (job) => {
@@ -4345,10 +4367,6 @@ Pick new people to present next Sunday`;
     case 'labreviews':
       return <LabReviews isMockSession={isMockSession} user={user} />;
 
-    case 'talentpool':
-      // Personal information: founder only, never community managers or mentors.
-      return isFounder ? <TalentPoolAdmin isMockSession={isMockSession} /> : null;
-
     case 'weeklyupdates':
       // Blockers can be personal: founder only (get_weekly_updates() checks too).
       return isFounder ? <WeeklyUpdatesAdmin isMockSession={isMockSession} user={user} /> : null;
@@ -5634,8 +5652,28 @@ Pick new people to present next Sunday`;
       );
 
     case 'jobs': {
+      const oldJobCount = jobListings.filter((j) => jobAgeDays(j) > JOB_MAX_AGE_DAYS).length;
+      const jobsSubTabs = isFounder && (
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+          {[['listings', 'Job listings'], ['talent', 'Talent pool']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setJobsSubTab(id)} className={`btn ${jobsSubTab === id ? 'btn-primary' : 'btn-secondary'}`} style={{ fontSize: '0.85rem', padding: '8px 16px' }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      );
+      // Talent Pool holds personal information: founder only.
+      if (isFounder && jobsSubTab === 'talent') {
+        return (
+          <div>
+            {jobsSubTabs}
+            <TalentPoolAdmin isMockSession={isMockSession} />
+          </div>
+        );
+      }
       return (
         <div>
+          {jobsSubTabs}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '32px' }}>
             <div>
               <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Job Board</h1>
@@ -5679,8 +5717,15 @@ Pick new people to present next Sunday`;
 
           <div className="glass-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ margin: 0 }}>Live Listings</h3>
-              <span className="badge badge-success">{jobListings.length}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ margin: 0 }}>Live Listings</h3>
+                <span className="badge badge-success">{jobListings.length}</span>
+              </div>
+              {oldJobCount > 0 && (
+                <button type="button" className="btn btn-secondary" disabled={removingOldJobs} onClick={handleRemoveOldJobs} style={{ fontSize: '0.8rem', padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Trash2 size={14} /> {removingOldJobs ? 'Removing…' : `Remove ${oldJobCount} older than ${JOB_MAX_AGE_DAYS} days`}
+                </button>
+              )}
             </div>
             {!isMockSession && loadingJobListings ? (
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Loading...</p>
@@ -5707,6 +5752,8 @@ Pick new people to present next Sunday`;
                       </div>
                       <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                         {job.company}{job.location ? ` · ${job.location}` : ''}{job.salary ? ` · ${job.salary}` : ''}
+                        {jobAgeDays(job) !== null && ` · posted ${jobAgeDays(job) === 0 ? 'today' : `${jobAgeDays(job)} days ago`}`}
+                        {jobAgeDays(job) > JOB_MAX_AGE_DAYS && <span className="badge badge-danger" style={{ fontSize: '0.6rem', marginLeft: '6px' }}>Over {JOB_MAX_AGE_DAYS} days</span>}
                       </p>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

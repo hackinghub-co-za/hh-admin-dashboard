@@ -86,3 +86,12 @@ export async function notifyJobRecommendationMatches(jobId) {
   const { error } = await supabase.functions.invoke('job-recommendation-email', { body: { job_id: jobId } });
   if (error) throw error;
 }
+
+/** Admins and community managers: deletes every listing posted more than
+ * `days` days ago. Returns how many were removed. */
+export async function deleteJobListingsOlderThan(days = 90) {
+  const cutoff = new Date(Date.now() - days * 86400000).toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' });
+  const { data, error } = await supabase.from('job_board').delete().lt('posted_date', cutoff).select('id');
+  if (error) throw error;
+  return (data || []).length;
+}
