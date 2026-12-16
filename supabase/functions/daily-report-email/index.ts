@@ -142,6 +142,11 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
   if (latePlans.length) {
     needs.push({ main: `${plural(latePlans.length, 'plan payment')} late`, sub: esc(latePlans.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')}, ${plural(Number(x.days), 'day')} late${x.paused ? ', access paused' : ''}`).join('; ')) + '. Record payments with Record EFT; PayFast ones come in by themselves', tag: chip('Chase', 'red') });
   }
+  // "Struggling to pay?" requests (121_retention.sql): approve on the Members tab.
+  const helpAsks: Report[] = r.retention_pending || [];
+  if (helpAsks.length) {
+    needs.push({ main: `${plural(helpAsks.length, 'member')} asking for smaller payments`, sub: esc(helpAsks.map((x) => `${x.name}: R${Number(x.from || 0).toLocaleString('en-ZA')} to R${Number(x.to).toLocaleString('en-ZA')} (${plural(Number(x.days), 'day')} ago)`).join('; ')) + '. Approve or decline on the Members tab', tag: chip('Decide', 'red') });
+  }
   if (Number(r.pipeline_ready)) needs.push({ main: `${r.pipeline_ready} in the pipeline are ready to join`, tag: chip('Follow up', 'blue') });
   const overdueTasks: Report[] = r.tasks_overdue || [];
   if (overdueTasks.length) {

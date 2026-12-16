@@ -327,7 +327,11 @@ BEGIN
         AND (s.last_paid_on IS NULL OR s.last_paid_on < s.next_due - CASE WHEN s.frequency = 'weekly' THEN 3 ELSE 5 END)),
     'plans_overdue', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', s.full_name, 'amount', s.amount_due, 'due', s.missed_due, 'days', v_today - s.missed_due, 'paused', m.payment_blocked_at IS NOT NULL) ORDER BY s.missed_due, s.full_name), '[]'::jsonb)
       FROM public._eft_plan_schedule(v_today) s JOIN public.member_profiles m ON m.email = s.email
-      WHERE s.overdue AND s.amount_due > 0)
+      WHERE s.overdue AND s.amount_due > 0),
+    -- "Struggling to pay?" requests waiting on Siya (121_retention.sql).
+    'retention_pending', (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', COALESCE(NULLIF(btrim(m.full_name), ''), r.email), 'from', r.current_amount, 'to', r.proposed_amount, 'days', v_today - (r.created_at AT TIME ZONE 'Africa/Johannesburg')::date) ORDER BY r.created_at), '[]'::jsonb)
+      FROM public.retention_attempts r LEFT JOIN public.member_profiles m ON m.email = lower(r.email)
+      WHERE r.outcome = 'pending')
   ) INTO v_result;
 
   RETURN v_result;

@@ -60,6 +60,8 @@ import { fetchMyHubScore, fetchHubScoreLeaderboard, fetchMyHubScoreClaims, claim
 import HubScoreModal from '../../components/HubScoreModal';
 import { fetchMyBreakStatus, startMyBreak, notifyBreakStarted } from '../../lib/breakData';
 import TakeABreakModal from '../../components/TakeABreakModal';
+import PaymentHelpModal from '../../components/PaymentHelpModal';
+import { fetchMyPaymentHelp } from '../../lib/retentionData';
 import MemberLabs from '../../components/MemberLabs';
 import GemmaChat from '../../components/gemma/GemmaChat';
 import GemmaWeeklyNote from '../../components/gemma/GemmaWeeklyNote';
@@ -111,6 +113,7 @@ import {
   Users,
   Trophy,
   Coffee,
+  HandCoins,
   Target,
   Briefcase,
   Building2,
@@ -2390,6 +2393,18 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
   // comparison works fine for ISO dates.
   const todaySast = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' });
   const isOnBreak = !!breakUntil && breakUntil >= todaySast;
+
+  // "Struggling to pay?" (121_retention.sql) - shown to Active members with a
+  // payment plan or a balance, beside Take a Break.
+  const [paymentHelp, setPaymentHelp] = useState(null);
+  const [showPaymentHelpModal, setShowPaymentHelpModal] = useState(false);
+
+  useEffect(() => {
+    if (isMockSession) return;
+    fetchMyPaymentHelp()
+      .then(setPaymentHelp)
+      .catch((err) => console.error('Could not load payment help:', err));
+  }, [isMockSession]);
 
   // The next 2 unfinished roadmap items (in unlocked phases) must have a
   // deadline - RoadmapDeadlinesModal asks until they do. Not while the
@@ -6146,6 +6161,26 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
                   <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>Take a Break</div>
                 </button>
               )}
+              {paymentHelp?.eligible && (
+                <button
+                  type="button"
+                  onClick={() => { setShowPaymentHelpModal(true); logPortalEvent('payment_help_opened', {}).catch(() => {}); }}
+                  title="Struggling to pay? Ask to spread your payments over more months"
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 20px',
+                    borderRadius: 'var(--border-radius-lg)', background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)', borderBottom: '4px solid rgba(var(--accent-rgb), 0.35)',
+                    boxShadow: 'var(--glass-shadow)', flexShrink: 0, cursor: 'pointer', font: 'inherit', color: 'inherit',
+                    transition: 'transform 0.08s ease, border-bottom-width 0.08s ease',
+                  }}
+                  onMouseDown={(e) => { e.currentTarget.style.borderBottomWidth = '2px'; e.currentTarget.style.transform = 'translateY(2px)'; }}
+                  onMouseUp={(e) => { e.currentTarget.style.borderBottomWidth = '4px'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.borderBottomWidth = '4px'; e.currentTarget.style.transform = 'translateY(0)'; }}
+                >
+                  <HandCoins size={20} color="var(--accent-cyan)" />
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{paymentHelp.pending ? 'Payment request sent' : 'Struggling to pay?'}</div>
+                </button>
+              )}
               {hubScore && (
                 // Composite "how much have I actually built here" metric -
                 // always shown once loaded, even at 0 points/Newcomer,
@@ -6812,6 +6847,16 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
               initialAreas={suggestFocusAreas(roadmapTrack || myDirectoryEntry?.specialty)}
               introApproved={!!onboardingSteps.intro_approved}
               onClose={() => setShowIntroBuilder(false)}
+            />
+          )}
+
+          {showPaymentHelpModal && paymentHelp && (
+            <PaymentHelpModal
+              help={paymentHelp}
+              isOnBreak={isOnBreak}
+              onClose={() => setShowPaymentHelpModal(false)}
+              onSent={() => fetchMyPaymentHelp().then(setPaymentHelp).catch(() => {})}
+              onTakeBreak={() => { setShowPaymentHelpModal(false); setShowTakeABreakModal(true); }}
             />
           )}
 

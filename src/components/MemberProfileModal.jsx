@@ -7,8 +7,18 @@ import { fetchMemberLinkedInPostStatus } from '../lib/linkedInPostData';
 import { sendMemberWelcomeEmail } from '../lib/onboardingData';
 import { sendMemberGoodbyeEmail } from '../lib/offboardingData';
 import { friendlyErrorMessage } from '../lib/errorMessages';
+import { applyPaymentStretch, logRetentionAttempt } from '../lib/retentionData';
+
+// "Before you go" (121_retention.sql): reasons that get a save offer first.
+const MONEY_REASONS = ['Financial constraints', 'Financial reasons'];
+const TIME_REASONS = ['Time constraints'];
 
 export default function MemberProfileModal({ member, profile, onSave, onDelete, onSetExpectedTotalPayment, savingExpectedTotalPayment, onClose, today, isMockSession }) {
+  // "Before you go" save offer state (see handleSubmit).
+  const [saveOutcome, setSaveOutcome] = useState('');
+  const [stretchAmount, setStretchAmount] = useState('');
+  const [exitError, setExitError] = useState(null);
+  const [savingExit, setSavingExit] = useState(false);
   // Welcome email (supabase/functions/welcome-email): a two-step button so a
   // stray click never emails a member. Always a deliberate resend.
   const [welcomeState, setWelcomeState] = useState('idle'); // idle | confirm | sending | sent | error
@@ -171,19 +181,63 @@ export default function MemberProfileModal({ member, profile, onSave, onDelete, 
     });
   };
 
-  const handleSubmit = (e) => {
+  // Marking someone Leaving or Left (not already on their way out): a
+  // reason is required, and a money or time reason needs the save offer
+  // recorded first - smaller payments over more months, or a break.
+  const startingExit = (form.status === 'Leaving' || form.status === 'Left')
+    && profile?.status !== 'Leaving' && profile?.status !== 'Left';
+  const saveOfferKind = MONEY_REASONS.includes(form.offboardingReason) ? 'stretch'
+    : TIME_REASONS.includes(form.offboardingReason) ? 'break' : null;
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setExitError(null);
+    let finalForm = form;
+    if (startingExit) {
+      if (!form.offboardingReason) { setExitError('Pick a reason they are leaving.'); return; }
+      if (saveOfferKind) {
+        if (!saveOutcome) { setExitError('Record how the offer to stay went before you save.'); return; }
+        if (saveOutcome === 'stayed' && saveOfferKind === 'stretch' && !(Number(stretchAmount) > 0)) {
+          setExitError('Enter the smaller amount they agreed to.'); return;
+        }
+        setSavingExit(true);
+        try {
+          if (!isMockSession) {
+            if (saveOutcome === 'stayed' && saveOfferKind === 'stretch') {
+              await applyPaymentStretch(member.email, stretchAmount, form.offboardingNotes);
+            } else {
+              await logRetentionAttempt({
+                email: member.email,
+                reason: form.offboardingReason,
+                offer: saveOfferKind,
+                outcome: saveOutcome === 'stayed' ? 'stayed' : 'left',
+                note: [saveOutcome === 'unreachable' ? 'Could not reach them' : '', form.offboardingNotes].filter(Boolean).join('. '),
+              });
+            }
+          }
+        } catch (err) {
+          setExitError(friendlyErrorMessage(err));
+          setSavingExit(false);
+          return;
+        }
+        setSavingExit(false);
+        // Kept: they stay on their current status, no exit recorded.
+        if (saveOutcome === 'stayed') {
+          finalForm = { ...form, status: profile?.status || 'Active', offboardingReason: '', offboardingNotes: '', offboardingStartedAt: '' };
+        }
+      }
+    }
     onSave(member.email, {
-      ...form,
+      ...finalForm,
       manualStartDate: form.startDate,
       moneyOwed: Number(form.moneyOwed) || 0,
       interviewsHad: Number(form.interviewsHad) || 0,
       monthlyRemuneration: form.employmentStatus === 'Employed' ? (Number(form.monthlyRemuneration) || 0) : 0,
       jobTitle: form.employmentStatus === 'Employed' ? form.jobTitle : '',
       jobPlacedDate: form.jobReadiness === 'Job Placed' ? form.jobPlacedDate : '',
-      offboardingReason: (form.status === 'Leaving' || form.status === 'Left') ? form.offboardingReason : '',
-      offboardingNotes: (form.status === 'Leaving' || form.status === 'Left') ? form.offboardingNotes : '',
-      offboardingStartedAt: (form.status === 'Leaving' || form.status === 'Left') ? form.offboardingStartedAt : '',
+      offboardingReason: (finalForm.status === 'Leaving' || finalForm.status === 'Left') ? finalForm.offboardingReason : '',
+      offboardingNotes: (finalForm.status === 'Leaving' || finalForm.status === 'Left') ? finalForm.offboardingNotes : '',
+      offboardingStartedAt: (finalForm.status === 'Leaving' || finalForm.status === 'Left') ? finalForm.offboardingStartedAt : '',
       // Not part of this form - only ever written by the member's own exit feedback
       // submission. Carried forward from the existing profile so a routine admin
       // edit doesn't make it vanish from the UI until the next refetch.
@@ -596,6 +650,35 @@ export default function MemberProfileModal({ member, profile, onSave, onDelete, 
                   <input type="date" className="form-input" value={form.offboardingStartedAt} onChange={update('offboardingStartedAt')} />
                 </div>
               </div>
+              {startingExit && saveOfferKind && (
+                <div style={{ padding: '12px 14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--warning-rgb), 0.08)', border: '1px solid rgba(var(--warning-rgb), 0.3)', fontSize: '0.85rem' }}>
+                  <div style={{ fontWeight: 700, marginBottom: '4px' }}>Before you go</div>
+                  <p style={{ margin: '0 0 10px', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                    {saveOfferKind === 'stretch'
+                      ? `Offer to spread what they owe over more months with a smaller payment${Number(form.moneyOwed) > 0 ? ` (they owe R ${Number(form.moneyOwed).toLocaleString('en-ZA')})` : ''}. How did it go?`
+                      : 'Offer Take a Break instead: they start it from their portal and keep their place. How did it go?'}
+                  </p>
+                  {[
+                    ['stayed', saveOfferKind === 'stretch' ? "They'll stay on smaller payments" : "They'll take a break and stay"],
+                    ['left', "Offered, they're leaving anyway"],
+                    ['unreachable', "Couldn't reach them"],
+                  ].map(([value, label]) => (
+                    <label key={value} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', cursor: 'pointer' }}>
+                      <input type="radio" name="save-outcome" value={value} checked={saveOutcome === value} onChange={() => setSaveOutcome(value)} />
+                      {label}
+                    </label>
+                  ))}
+                  {saveOutcome === 'stayed' && saveOfferKind === 'stretch' && (
+                    <div style={{ marginTop: '8px' }}>
+                      <label htmlFor="stretch-amount" style={{ display: 'block', fontSize: '0.8rem', marginBottom: '4px', color: 'var(--text-secondary)' }}>New payment amount (R), replaces their plan amount</label>
+                      <input id="stretch-amount" type="number" min="1" className="form-input" value={stretchAmount} onChange={(e) => setStretchAmount(e.target.value)} style={{ maxWidth: '200px' }} />
+                    </div>
+                  )}
+                  {saveOutcome === 'stayed' && (
+                    <p style={{ margin: '8px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>Saving keeps them as {profile?.status || 'Active'}, not {form.status}.</p>
+                  )}
+                </div>
+              )}
               <div>
                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '6px', color: 'var(--text-secondary)' }}>Internal Notes</label>
                 <textarea
@@ -716,7 +799,8 @@ export default function MemberProfileModal({ member, profile, onSave, onDelete, 
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '16px', marginTop: '4px' }}>
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Save Profile</button>
+            {exitError && <span role="alert" style={{ fontSize: '0.82rem', color: 'var(--danger)', alignSelf: 'center' }}>{exitError}</span>}
+            <button type="submit" className="btn btn-primary" disabled={savingExit}>{savingExit ? 'Saving…' : 'Save Profile'}</button>
           </div>
         </form>
       </div>
