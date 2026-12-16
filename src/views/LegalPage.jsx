@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import logo from '../assets/hacking-hub-logo-sm.png';
 
@@ -21,64 +22,21 @@ function Section({ title, children }) {
   );
 }
 
-function PrivacyPolicy() {
+// The privacy policy lives on the website, which covers the site, the portal
+// and the app in one place (hackinghub.co.za/privacy.html). /privacy here
+// sends people straight there, so Google's sign-in screen link still works
+// and the two can never drift apart again (2026-12-16).
+export const PRIVACY_POLICY_URL = 'https://hackinghub.co.za/privacy.html';
+
+function PrivacyRedirect() {
+  useEffect(() => {
+    window.location.replace(PRIVACY_POLICY_URL);
+  }, []);
   return (
-    <>
-      <Section title="Who we are">
-        <p>
-          Hacking Hub Portal ("Hacking Hub", "we", "us") is the membership dashboard for the Hacking Hub
-          cybersecurity coaching community, available at hackinghub.co.za. This policy explains what
-          information we collect, why, and how you can control it. If you have questions, contact us at{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: 'var(--accent-cyan)' }}>{SUPPORT_EMAIL}</a>.
-        </p>
-      </Section>
-
-      <Section title="Information we collect">
-        <p><strong style={{ color: 'var(--text-primary)' }}>Google Account information.</strong> When you sign in with Google, we receive your name, email address, and profile picture from your Google Account.</p>
-        <p><strong style={{ color: 'var(--text-primary)' }}>Google Calendar data (read-only).</strong> With your explicit consent during sign-in, we request read-only access to your Google Calendar solely to match and display your scheduled 1-on-1 mentor sessions inside your dashboard. We only read event times, titles, and attendees for this purpose - we never create, edit, or delete anything on your calendar, and we don't access calendars beyond what's needed to find these sessions.</p>
-        <p><strong style={{ color: 'var(--text-primary)' }}>Membership & profile information.</strong> Details you choose to add to your member profile (bio, location, LinkedIn URL, TryHackMe username, employment status, job title, an optional headshot photo), plus your certification progress, competition participation, and community event RSVPs.</p>
-        <p><strong style={{ color: 'var(--text-primary)' }}>Payment information.</strong> Membership payments are processed by PayFast, a third-party payment processor. We store only transaction metadata (amount, date, status) needed to track your membership - your card and banking details are handled entirely by PayFast and never reach our systems.</p>
-        <p><strong style={{ color: 'var(--text-primary)' }}>Usage data.</strong> Standard technical logs (such as IP address and browser type) collected automatically by our hosting infrastructure.</p>
-      </Section>
-
-      <Section title="How we use this information">
-        <p>We use the information above to: operate the member portal and admin dashboard; verify your membership and manage access; sync your scheduled 1-on-1 mentor sessions from Google Calendar; show your chosen details in the member directory to other approved members; track certification progress, competitions, and community events; and communicate with you about your account or membership.</p>
-      </Section>
-
-      <Section title="Google user data">
-        <p>Hacking Hub Portal's use and transfer of information received from Google APIs to any other app will adhere to the{' '}
-          <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-cyan)' }}>
-            Google API Services User Data Policy
-          </a>, including the Limited Use requirements.
-        </p>
-      </Section>
-
-      <Section title="How we share information">
-        <p>We do not sell your personal information. We share data only with the service providers that make Hacking Hub Portal work: Supabase (database and authentication infrastructure), Google (sign-in and, with your consent, read-only calendar sync), and PayFast (payment processing). We may also disclose information if required to by law.</p>
-      </Section>
-
-      <Section title="Data retention & security">
-        <p>Your data is protected by database-level row security so members can only access what they're permitted to see, and is encrypted in transit. We retain your information for as long as your membership is active, or as needed for legitimate accounting or legal purposes, and delete or anonymize it on request.</p>
-      </Section>
-
-      <Section title="Your rights">
-        <p>You can request access to, correction of, or deletion of your personal data at any time by emailing{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: 'var(--accent-cyan)' }}>{SUPPORT_EMAIL}</a>. You can revoke
-          Hacking Hub Portal's access to your Google Account at any time from your{' '}
-          <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-cyan)' }}>
-            Google Account permissions page
-          </a>.
-        </p>
-      </Section>
-
-      <Section title="Children's privacy">
-        <p>Hacking Hub Portal is not directed at, and is not knowingly used by, children under 16.</p>
-      </Section>
-
-      <Section title="Changes to this policy">
-        <p>We may update this policy from time to time. Material changes will be reflected by an updated effective date at the top of this page.</p>
-      </Section>
-    </>
+    <p style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+      Taking you to our privacy policy. If nothing happens,{' '}
+      <a href={PRIVACY_POLICY_URL} style={{ color: 'var(--accent-cyan)' }}>open it here</a>.
+    </p>
   );
 }
 
@@ -153,9 +111,9 @@ export default function LegalPage({ page }) {
               {isPrivacy ? 'Privacy Policy' : 'Terms of Service'}
             </h1>
           </div>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '32px' }}>Effective {EFFECTIVE_DATE}</p>
+          {!isPrivacy && <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '32px' }}>Effective {EFFECTIVE_DATE}</p>}
 
-          {isPrivacy ? <PrivacyPolicy /> : <TermsOfService />}
+          {isPrivacy ? <PrivacyRedirect /> : <TermsOfService />}
         </div>
       </div>
     </div>
