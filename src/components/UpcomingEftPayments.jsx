@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Landmark, Plus, Trash2, Pencil } from 'lucide-react';
 import { fetchUpcomingEftPayments, saveEftPaymentPlan, removeEftPaymentPlan, fetchPaymentBlocking, setPaymentBlocking } from '../lib/eftPlansData';
+import { fetchPendingPaymentReports, paymentProofUrl, confirmPaymentReport, declinePaymentReport } from '../lib/myPaymentsData';
 
 const rand = (n) => `R ${Number(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const today = () => new Date().toISOString().split('T')[0];
@@ -60,13 +61,17 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   const [blocking, setBlocking] = useState({ enabled: false, daysLate: 3, paused: new Set() });
   const [savingBlocking, setSavingBlocking] = useState(false);
   const [sortBy, setSortBy] = useState('nextDue');
+  // "I've paid" reports from members (122_my_payments.sql), oldest first.
+  const [reports, setReports] = useState([]);
+  const [reportBusy, setReportBusy] = useState(null);
 
   const load = useCallback(async () => {
     if (isMockSession) return;
     try {
-      const [plans, block] = await Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking()]);
+      const [plans, block, pending] = await Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking(), fetchPendingPaymentReports()]);
       setRows(plans);
       setBlocking(block);
+      setReports(pending);
       setError(null);
     } catch (err) {
       setError(err.message || 'Could not load payment plans.');
@@ -78,8 +83,8 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
   useEffect(() => {
     if (isMockSession) return undefined;
     let alive = true;
-    Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking()])
-      .then(([data, block]) => { if (alive) { setRows(data); setBlocking(block); setError(null); } })
+    Promise.all([fetchUpcomingEftPayments(), fetchPaymentBlocking(), fetchPendingPaymentReports()])
+      .then(([data, block, pending]) => { if (alive) { setRows(data); setBlocking(block); setReports(pending); setError(null); } })
       .catch((err) => { if (alive) setError(err.message || 'Could not load payment plans.'); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -146,6 +151,44 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
     }
   };
 
+  const nameFor = (email) => rows.find((r) => r.email.toLowerCase() === email.toLowerCase())?.name
+    || members.find((m) => m.email.toLowerCase() === email.toLowerCase())?.member || email;
+  const viewProof = async (r) => {
+    try {
+      window.open(await paymentProofUrl(r.proofPath), '_blank', 'noopener');
+    } catch (err) {
+      setError(err.message || 'Could not open the proof of payment.');
+    }
+  };
+  const confirmReport = async (r) => {
+    const input = window.prompt(`Confirm ${nameFor(r.email)}'s EFT of R${r.amount} on ${r.paidOn}? Check your bank first. Change the amount if what arrived is different.`, String(r.amount));
+    if (input === null) return;
+    if (!(Number(input) > 0)) { setError('Enter the amount that arrived.'); return; }
+    setReportBusy(r.id);
+    try {
+      await confirmPaymentReport(r.id, Number(input));
+      await load();
+    } catch (err) {
+      setError(err.message || 'Could not confirm the payment.');
+    } finally {
+      setReportBusy(null);
+    }
+  };
+  const declineReport = async (r) => {
+    const note = window.prompt(`Decline ${nameFor(r.email)}'s report of R${r.amount}? Add a note they'll see (optional).`, 'Not in the bank yet');
+    if (note === null) return;
+    setReportBusy(r.id);
+    try {
+      await declinePaymentReport(r.id, note);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Could not decline the report.');
+    } finally {
+      setReportBusy(null);
+    }
+  };
+  const reportedEmails = new Set(reports.map((r) => r.email.toLowerCase()));
+
   const setUpPlanFor = (m) => {
     setForm({ ...emptyForm, email: m.email, monthlyAmount: '' });
     setMemberQuery(`${m.member} (${m.email})`);
@@ -200,6 +243,32 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
       {error && (
         <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--danger-rgb), 0.1)', border: '1px solid rgba(var(--danger-rgb), 0.2)', color: 'var(--danger)', fontSize: '0.85rem' }}>
           {error}
+        </div>
+      )}
+
+      {reports.length > 0 && (
+        <div style={{ padding: '12px 16px', marginBottom: '16px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--accent-rgb), 0.06)', border: '1px solid rgba(var(--accent-rgb), 0.35)' }}>
+          <div style={{ fontSize: '0.88rem', fontWeight: 700, marginBottom: '8px' }}>
+            {reports.length} payment{reports.length === 1 ? '' : 's'} members say they've made. Check your bank, then confirm.
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {reports.map((r) => (
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', fontSize: '0.85rem' }}>
+                <div>
+                  {onOpenMember ? (
+                    <button type="button" onClick={() => onOpenMember(r.email)} style={{ font: 'inherit', fontWeight: 600, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-primary)' }}>{nameFor(r.email)}</button>
+                  ) : <strong>{nameFor(r.email)}</strong>}
+                  <span style={{ color: 'var(--text-secondary)' }}> · {rand(r.amount)} on {r.paidOn}</span>
+                  {r.note && <span style={{ color: 'var(--text-muted)' }}> · “{r.note}”</span>}
+                </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {r.proofPath && <button type="button" className="btn btn-secondary" onClick={() => viewProof(r)} style={{ fontSize: '0.75rem', padding: '5px 10px' }}>View proof</button>}
+                  <button type="button" className="btn btn-primary" disabled={reportBusy === r.id} onClick={() => confirmReport(r)} style={{ fontSize: '0.75rem', padding: '5px 10px' }}>Confirm</button>
+                  <button type="button" className="btn btn-secondary" disabled={reportBusy === r.id} onClick={() => declineReport(r)} style={{ fontSize: '0.75rem', padding: '5px 10px' }}>Decline</button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -306,6 +375,7 @@ export default function UpcomingEftPayments({ members = [], isMockSession = fals
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{r.email}</div>
                       {r.notes && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>{r.notes}</div>}
                       {blocking.paused.has(r.email.toLowerCase()) && <span className="badge badge-danger" style={{ fontSize: '0.65rem', marginTop: '4px', display: 'inline-block' }}>Access paused</span>}
+                      {reportedEmails.has(r.email.toLowerCase()) && <span className="badge" style={{ fontSize: '0.65rem', marginTop: '4px', marginLeft: '4px', display: 'inline-block' }}>Payment reported</span>}
                     </td>
                     <td style={cell}>
                       {r.overdue && (

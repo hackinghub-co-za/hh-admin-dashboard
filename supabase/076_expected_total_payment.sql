@@ -420,7 +420,10 @@ DECLARE
 BEGIN
   IF v_email IS NULL OR v_email LIKE '%@hackinghub.co.za' THEN RETURN; END IF;
   SELECT enabled, days_late INTO v_on, v_days FROM public.payment_block_settings WHERE id;
-  IF COALESCE(v_on, false) THEN
+  -- A member who has reported a payment that's waiting for Siya to confirm
+  -- (122_my_payments.sql) is not paused while it waits.
+  IF COALESCE(v_on, false)
+     AND NOT EXISTS (SELECT 1 FROM public.payment_reports pr WHERE lower(pr.email) = v_email AND pr.status = 'pending') THEN
     SELECT s.missed_due INTO v_missed
     FROM public._eft_plan_schedule(v_today) s
     WHERE s.email = v_email AND s.overdue AND s.amount_due > 0 AND v_today - s.missed_due >= v_days;

@@ -4,6 +4,7 @@ import { quoteForDate } from '../../lib/dailyQuote';
 import { nextItemsMissingDeadline, nextRoadmapItems } from '../../lib/roadmapDeadlines';
 import NextStepCard from '../../components/NextStepCard';
 import NewcomerOfTheMonth from '../../components/NewcomerOfTheMonth';
+import MyPayments from '../../components/MyPayments';
 import RoadmapDeadlinesModal from '../../components/RoadmapDeadlinesModal';
 import CertDetailsModal from '../../components/CertDetailsModal';
 import ExamReadinessModal from '../../components/ExamReadinessModal';
@@ -9073,6 +9074,12 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>My Subscription & Upgrades</h1>
             <p>Your active clearance level, payment history, money owed, and upgrade options.</p>
           </div>
+
+          <MyPayments
+            user={user}
+            isMockSession={isMockSession}
+            onStrugglingToPay={paymentHelp?.eligible ? () => setShowPaymentHelpModal(true) : undefined}
+          />
 
           {/* Current Active Plan Overview */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '32px' }}>

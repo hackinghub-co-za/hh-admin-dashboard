@@ -142,6 +142,12 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
   if (latePlans.length) {
     needs.push({ main: `${plural(latePlans.length, 'plan payment')} late`, sub: esc(latePlans.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')}, ${plural(Number(x.days), 'day')} late${x.paused ? ', access paused' : ''}`).join('; ')) + '. Record payments with Record EFT; PayFast ones come in by themselves', tag: chip('Chase', 'red') });
   }
+  // "I've paid" reports (122_my_payments.sql): check the bank, then confirm on Finances.
+  const paidReports: Report[] = r.payment_reports_pending || [];
+  if (paidReports.length) {
+    const total = paidReports.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+    needs.push({ main: `${plural(paidReports.length, 'member')} say they've paid by EFT (R${total.toLocaleString('en-ZA')})`, sub: esc(paidReports.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')} on ${x.paid_on}`).join('; ')) + '. Check the bank, then Confirm on the Payment Plans card', tag: chip('Confirm', 'red') });
+  }
   // "Struggling to pay?" requests (121_retention.sql): approve on the Members tab.
   const helpAsks: Report[] = r.retention_pending || [];
   if (helpAsks.length) {
