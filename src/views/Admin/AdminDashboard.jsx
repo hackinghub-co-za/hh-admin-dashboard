@@ -30,7 +30,7 @@ import PathwayStaffNote from '../../components/PathwayStaffNote';
 // payfast_transactions table (see 033_payfast_transactions.sql PART 2) and
 // the real file has been removed and purged from git history entirely.
 import payfastTransactionsMockData from '../../data/payfastTransactions.mock.json';
-import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, SPECIALTIES, JOB_READINESS_STAGES } from '../../lib/memberOptions';
+import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, SPECIALTIES, JOB_READINESS_STAGES, MEMBERSHIP_TIERS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import {
   fetchMemberProfiles,
@@ -86,7 +86,8 @@ import { hasStoredCalendarSyncToken, fetchCalendarSyncedMeetings } from '../../l
 import { supabase } from '../../lib/supabase';
 import { fetchPortalActiveMemberCount, fetchPortalTabEngagement, fetchPortalWeeklyTrend, fetchMobileBlockCount, fetchRoadmapItemOpenCounts, fetchFeatureAdoptionCounts } from '../../lib/portalEventsData';
 import { fetchAllExamReadiness, computeReadinessPercent } from '../../lib/examReadinessData';
-import { fetchPayfastPayments } from '../../lib/payfastPaymentsData';
+import { fetchPayfastPayments, updatePayfastPlan, hasNoPlan } from '../../lib/payfastPaymentsData';
+import BankBalanceCard from '../../components/BankBalanceCard';
 import { fetchTeamMembers, setMemberRole } from '../../lib/teamData';
 import { fetchOrgChartMembers, addOrgChartMember, updateOrgChartMember, archiveOrgChartMember, fetchOrgChartDocuments } from '../../lib/orgChartData';
 import StaffDocumentsModal from '../../components/StaffDocumentsModal';
@@ -2371,6 +2372,23 @@ Pick new people to present next Sunday`;
     }
   };
 
+  // Payments & Subs: set the plan on a PayFast payment. Only the label
+  // changes - the amount and PayFast's own reference stay as they came in.
+  const [onlyNoPlan, setOnlyNoPlan] = useState(false);
+  const [planSaveError, setPlanSaveError] = useState(null);
+  const handleChangePayfastPlan = async (payment, plan) => {
+    const setPlan = (value) => setPayments((prev) => prev.map((p) => (p.id === payment.id ? { ...p, plan: value } : p)));
+    setPlanSaveError(null);
+    setPlan(plan);
+    if (isMockSession) return;
+    try {
+      await updatePayfastPlan(payment.id, plan);
+    } catch (err) {
+      setPlanSaveError(`${payment.member}'s plan wasn't saved: ${friendlyErrorMessage(err)}`);
+      setPlan(payment.plan);
+    }
+  };
+
   // The real wall-clock date. Used to be frozen at a hardcoded
   // '2026-08-07' (the PayFast export's original "as-of" date, kept as a
   // literal so trend/renewal math would supposedly stay consistent with
@@ -2506,11 +2524,14 @@ Pick new people to present next Sunday`;
   const revenueTrendStep = revenueTrendMax <= 5000 ? 1000 : revenueTrendMax <= 20000 ? 5000 : revenueTrendMax <= 50000 ? 10000 : 20000;
   const revenueTrendNiceMax = Math.max(revenueTrendStep, Math.ceil(revenueTrendMax / revenueTrendStep) * revenueTrendStep);
 
+  const noPlanCount = payments.filter((p) => p.fundingType !== 'EFT' && hasNoPlan(p.plan)).length;
   const filteredPayments = payments
+    .filter(p => !onlyNoPlan || (p.fundingType !== 'EFT' && hasNoPlan(p.plan)))
     .filter(p =>
       p.member.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.pfId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (p.reference || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.plan.toLowerCase().includes(searchQuery.toLowerCase())
     )
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -7447,6 +7468,12 @@ Pick new people to present next Sunday`;
               <div>
                 <h3 style={{ margin: 0 }}>PayFast Transaction Audit Table</h3>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Showing {filteredPayments.length} of {payments.length} transactions</span>
+                {(noPlanCount > 0 || onlyNoPlan) && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '8px', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={onlyNoPlan} onChange={(e) => setOnlyNoPlan(e.target.checked)} /> Only payments with no plan ({noPlanCount})
+                  </label>
+                )}
+                {planSaveError && <div role="alert" style={{ fontSize: '0.82rem', color: 'var(--danger)', marginTop: '8px' }}>{planSaveError}</div>}
               </div>
 
               <div style={{ display: 'flex', gap: '8px', background: 'rgba(var(--overlay-rgb), 0.02)', padding: '8px 14px', borderRadius: 'var(--border-radius-sm)', border: '1px solid var(--border-color)', minWidth: '280px' }}>
@@ -7485,7 +7512,24 @@ Pick new people to present next Sunday`;
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{p.email}</div>
                     </td>
                     <td style={{ padding: '16px 12px' }}>
-                      <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>{p.plan}</span>
+                      {p.fundingType === 'EFT' ? (
+                        <span className="badge badge-warning" style={{ fontSize: '0.7rem' }}>{p.plan}</span>
+                      ) : (
+                        <>
+                          <select
+                            className="form-input"
+                            aria-label={`Plan for ${p.member}, ${formatDate(p.date)}`}
+                            style={{ fontSize: '0.8rem', padding: '6px 8px', minWidth: '170px', borderColor: hasNoPlan(p.plan) ? 'var(--warning)' : undefined }}
+                            value={hasNoPlan(p.plan) ? '' : p.plan}
+                            onChange={(e) => handleChangePayfastPlan(p, e.target.value)}
+                          >
+                            {hasNoPlan(p.plan) && <option value="" disabled>Choose a plan</option>}
+                            {!hasNoPlan(p.plan) && !MEMBERSHIP_TIERS.includes(p.plan) && <option value={p.plan}>{p.plan}</option>}
+                            {MEMBERSHIP_TIERS.map((t) => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                          {p.reference && !/^HH-\d+$/.test(p.reference) && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Reference: {p.reference}</div>}
+                        </>
+                      )}
                     </td>
                     <td style={{ padding: '16px 12px', fontSize: '0.8rem' }}>
                       {p.fundingType === 'EFT' ? (
@@ -7718,6 +7762,8 @@ Pick new people to present next Sunday`;
               <span style={{ color: pickedNet >= 0 ? 'var(--success)' : 'var(--danger)', fontVariantNumeric: 'tabular-nums' }}>{pickedNet < 0 ? '−' : ''}{zar(Math.abs(pickedNet))}</span>
             </div>
           </div>
+
+          <BankBalanceCard isMockSession={isMockSession} userEmail={user?.email} />
 
           {/* Last 5 Transactions & Next 5 Upcoming Renewals */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '32px' }}>

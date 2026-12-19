@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { periodOptions, suggestPurpose, summariseMoney, summariseTraction } from './moneyInsights';
+import { cashPosition, openEndedArr, periodOptions, suggestPurpose, summariseMoney, summariseTraction } from './moneyInsights';
 
 const raw = {
   months: [
@@ -78,6 +78,10 @@ describe('summariseTraction', () => {
     expect(t.runRate).toBe(2400);
     expect(t.growth).toBeCloseTo(1);
     expect(t.growthIsInflated).toBe(true);
+    expect(t.monthlyGrowth).toBeCloseTo(2 ** (1 / 3) - 1);
+    expect(t.rows[3].growth).toBeCloseTo(1);
+    expect(t.rows[0].growth).toBeNull();
+    expect(t.payerGrowth).toBe(0);
     expect(t.placements).toBe(6);
   });
 
@@ -91,5 +95,31 @@ describe('summariseTraction', () => {
   it('has no growth figure without six months, and copes with none', () => {
     expect(summariseTraction({ months: months.slice(1) }).growth).toBeNull();
     expect(summariseTraction({ months: [] })).toMatchObject({ runRate: null, payerRetention: null, latest: null });
+  });
+});
+
+describe('openEndedArr', () => {
+  it('leaves out instalment plans and payments with no plan', () => {
+    const raw = { plans: [{ plan: 'Monthly Operative', amount: 600 }, { plan: 'Maintenance Fee', amount: 300 }, { plan: 'Permanent Access', amount: 5000 }, { plan: 'No plan recorded', amount: 900 }] };
+    expect(openEndedArr(raw, 3)).toBe(3600);
+    expect(openEndedArr(raw, 0)).toBeNull();
+  });
+});
+
+describe('cashPosition', () => {
+  const summary = (income, left) => ({ rows: [{}, {}], totals: { income, left } });
+  it('counts months left when more goes out than comes in', () => {
+    const c = cashPosition(6000, summary(2000, -4000));
+    expect(c.runway).toBe(3);
+    expect(c.cover).toBe(2);
+  });
+  it('has no runway limit when the business is cash positive', () => {
+    const c = cashPosition(6000, summary(8000, 2000));
+    expect(c.runway).toBeNull();
+    expect(c.cover).toBe(2);
+  });
+  it('is blank until a balance is entered, and treats an overdraft as nothing left', () => {
+    expect(cashPosition(null, summary(8000, 2000))).toBeNull();
+    expect(cashPosition(-500, summary(2000, -4000)).runway).toBe(0);
   });
 });

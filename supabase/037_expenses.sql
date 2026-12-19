@@ -187,3 +187,20 @@ BEGIN
 END;
 $$;
 GRANT EXECUTE ON FUNCTION public.get_monthly_income(DATE, DATE) TO authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Bank balance (2026-12-19): typed in by hand from the banking app, since
+-- nothing here connects to the bank. One row per day, so the history stays.
+-- Feeds runway in the Investor view on Insights. Admin only.
+CREATE TABLE IF NOT EXISTS public.bank_balances (
+  as_of DATE PRIMARY KEY,
+  balance NUMERIC NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
+);
+ALTER TABLE public.bank_balances ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins manage bank balances" ON public.bank_balances;
+CREATE POLICY "admins manage bank balances"
+  ON public.bank_balances FOR ALL TO authenticated
+  USING (public.is_admin(auth.uid()))
+  WITH CHECK (public.is_admin(auth.uid()));

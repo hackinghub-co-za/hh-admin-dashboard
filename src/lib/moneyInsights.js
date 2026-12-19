@@ -111,6 +111,31 @@ export const monthName = (key) => new Date(`${key}-01T12:00:00`).toLocaleDateStr
 /** EFTs were hardly logged before this, so growth measured from earlier months looks too high. */
 export const FIRST_FULL_INCOME_MONTH = '2026-07';
 
+/** Plans with no end date. The rest are a fixed total paid off in instalments. */
+export const OPEN_ENDED_PLANS = ['Basic Access', 'Monthly Operative', 'Custom Plan', 'Maintenance Fee'];
+
+/** Yearly value of open-ended plans, from get_money_insights over `months` full months. */
+export function openEndedArr(raw, months) {
+  if (!months) return null;
+  const total = (raw?.plans || []).filter((p) => OPEN_ENDED_PLANS.includes(p.plan)).reduce((sum, p) => sum + Number(p.amount), 0);
+  return (total / months) * 12;
+}
+
+/**
+ * How long a bank balance lasts at the period's average pace. `runway` is
+ * null when more comes in than goes out; `cover` is how many months of
+ * costs (the founder's pay included) it would pay with no income at all.
+ */
+export function cashPosition(balance, summary) {
+  const n = summary.rows.length;
+  if (balance === null || balance === undefined || !n) return null;
+  const net = summary.totals.left / n;
+  const costs = (summary.totals.income - summary.totals.left) / n;
+  return { net, costs, runway: net < 0 ? Math.max(0, balance) / -net : null, cover: costs > 0 ? Math.max(0, balance) / costs : null };
+}
+
+const change = (now, was) => (was > 0 ? now / was - 1 : null);
+
 /** Turns get_investor_metrics' raw months into the Investor view's figures. */
 export function summariseTraction(raw) {
   const rows = (raw?.months || []).map((m) => ({
@@ -120,11 +145,17 @@ export function summariseTraction(raw) {
     activeStart: m.active_start, activeKept: m.active_kept,
     memberRetention: m.active_start === null ? null : ratio(Number(m.active_kept), Number(m.active_start)),
   }));
+  rows.forEach((r, i) => { r.growth = i ? change(r.income, rows[i - 1].income) : null; });
   const recent = rows.slice(-3);
   const before = rows.slice(-6, -3);
   const add = (list, k) => list.reduce((sum, r) => sum + r[k], 0);
   return {
     rows,
+    // Compounded over the last three months, so one jumpy month counts less.
+    monthlyGrowth: rows.length > 3 && rows[rows.length - 4].income > 0
+      ? (rows[rows.length - 1].income / rows[rows.length - 4].income) ** (1 / 3) - 1 : null,
+    payerGrowth: rows.length > 3 ? change(rows[rows.length - 1].payers, rows[rows.length - 4].payers) : null,
+    payersBefore: rows.length > 3 ? rows[rows.length - 4] : null,
     runRate: recent.length ? (add(recent, 'income') / recent.length) * 12 : null,
     growth: before.length === 3 && add(before, 'income') > 0 ? add(recent, 'income') / add(before, 'income') - 1 : null,
     growthIsInflated: before.length === 3 && before[0].month < FIRST_FULL_INCOME_MONTH,
