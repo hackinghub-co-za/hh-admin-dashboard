@@ -204,3 +204,12 @@ CREATE POLICY "admins manage bank balances"
   ON public.bank_balances FOR ALL TO authenticated
   USING (public.is_admin(auth.uid()))
   WITH CHECK (public.is_admin(auth.uid()));
+
+-- Savings kept apart from the current account (2026-12-19): one row per
+-- account per day. Runway counts both. Moving money between them is not an
+-- expense - just update both balances.
+ALTER TABLE public.bank_balances ADD COLUMN IF NOT EXISTS account TEXT NOT NULL DEFAULT 'Current';
+ALTER TABLE public.bank_balances DROP CONSTRAINT IF EXISTS bank_balances_account_check;
+ALTER TABLE public.bank_balances ADD CONSTRAINT bank_balances_account_check CHECK (account IN ('Current', 'Savings'));
+ALTER TABLE public.bank_balances DROP CONSTRAINT IF EXISTS bank_balances_pkey;
+ALTER TABLE public.bank_balances ADD CONSTRAINT bank_balances_pkey PRIMARY KEY (account, as_of);

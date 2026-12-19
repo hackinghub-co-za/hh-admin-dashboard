@@ -1,25 +1,29 @@
-// Bank balance typed in on the Finances tab (bank_balances in
-// supabase/037_expenses.sql), one per day. Admin only.
+// Bank balances typed in on the Finances tab (bank_balances in
+// supabase/037_expenses.sql), one per account per day. Admin only.
 
 import { supabase } from './supabase';
 
-const mapRow = (row) => ({ asOf: row.as_of, balance: Number(row.balance) });
+export const BANK_ACCOUNTS = ['Current', 'Savings'];
 
-/** The most recent balance on record, or null. */
-export async function fetchLatestBankBalance() {
-  const { data, error } = await supabase
-    .from('bank_balances')
-    .select('as_of, balance')
-    .order('as_of', { ascending: false })
-    .limit(1);
-  if (error) throw error;
-  return data?.length ? mapRow(data[0]) : null;
+/** The most recent balance for each account: { Current, Savings }, null where none is entered. */
+export async function fetchBankBalances() {
+  const rows = await Promise.all(BANK_ACCOUNTS.map(async (account) => {
+    const { data, error } = await supabase
+      .from('bank_balances')
+      .select('as_of, balance')
+      .eq('account', account)
+      .order('as_of', { ascending: false })
+      .limit(1);
+    if (error) throw error;
+    return [account, data?.length ? { asOf: data[0].as_of, balance: Number(data[0].balance) } : null];
+  }));
+  return Object.fromEntries(rows);
 }
 
-/** Saves a day's balance, replacing one already entered for that day. */
-export async function saveBankBalance({ balance, asOf, updatedBy }) {
+/** Saves one account's balance for a day, replacing one already entered. */
+export async function saveBankBalance({ account, balance, asOf, updatedBy }) {
   const { error } = await supabase
     .from('bank_balances')
-    .upsert({ as_of: asOf, balance, updated_by: updatedBy || null, updated_at: new Date().toISOString() }, { onConflict: 'as_of' });
+    .upsert({ account, as_of: asOf, balance, updated_by: updatedBy || null, updated_at: new Date().toISOString() }, { onConflict: 'account,as_of' });
   if (error) throw error;
 }

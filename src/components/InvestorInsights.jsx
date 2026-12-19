@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { monthKey } from '../lib/incomeData';
 import { cashPosition, monthName, openEndedArr, pct, periodOptions, rand, summariseMoney, summariseTraction } from '../lib/moneyInsights';
 import { fetchInvestorMetrics, fetchMoneyInsights } from '../lib/moneyInsightsData';
-import { fetchLatestBankBalance } from '../lib/bankBalanceData';
+import { fetchBankBalances } from '../lib/bankBalanceData';
 import { formatDate } from '../lib/dateFormat';
 import { friendlyErrorMessage } from '../lib/errorMessages';
 import { Bar, Stat, Table } from './MoneyInsights';
@@ -11,7 +11,7 @@ const mockMonth = (month, income, payers, prev, again, placements, start = null,
   month, member_income: income, payers, prev_payers: prev, paid_again: again, placements, active_start: start, active_kept: kept,
 });
 const MOCK = {
-  bank: { balance: 40000, asOf: '2026-11-30' },
+  bank: { Current: { balance: 35000, asOf: '2026-11-30' }, Savings: { balance: 5000, asOf: '2026-11-30' } },
   traction: { months: [
     mockMonth('2026-05', 9000, 14, 12, 9, 1), mockMonth('2026-06', 11000, 16, 14, 10, 0), mockMonth('2026-07', 14000, 19, 16, 12, 1),
     mockMonth('2026-08', 17000, 22, 19, 15, 2), mockMonth('2026-09', 20000, 25, 22, 17, 1, 30, 28), mockMonth('2026-10', 23000, 27, 25, 19, 2, 32, 29),
@@ -39,7 +39,7 @@ export default function InvestorInsights({ isMockSession = false }) {
     if (isMockSession) return undefined;
     let alive = true;
     const { from, to } = periodOptions(monthKey(new Date()))[0];
-    Promise.all([fetchInvestorMetrics(), fetchMoneyInsights(from, to), fetchLatestBankBalance()])
+    Promise.all([fetchInvestorMetrics(), fetchMoneyInsights(from, to), fetchBankBalances()])
       .then(([traction, money, bank]) => { if (alive) setData({ traction, money, bank }); })
       .catch((err) => { if (alive) setError(friendlyErrorMessage(err)); });
     return () => { alive = false; };
@@ -68,7 +68,10 @@ function InvestorBody({ traction, money, bank }) {
   const grossPerPayer = s.perMember[1].perPayer;
   const paybackMonths = s.cac !== null && grossPerPayer > 0 ? s.cac / grossPerPayer : null;
   const noPlan = Number((money.plans || []).find((p) => p.plan === 'No plan recorded')?.amount || 0);
-  const cash = cashPosition(bank?.balance, s);
+  // Needs the current account: savings alone would make runway look tiny.
+  const savings = bank?.Savings?.balance || 0;
+  const inBank = bank?.Current ? bank.Current.balance + savings : null;
+  const cash = cashPosition(inBank, s);
   const months = (n) => `${n.toFixed(1)} months`;
   const trackedRows = t.rows.filter((r) => r.memberRetention !== null);
 
@@ -95,8 +98,8 @@ function InvestorBody({ traction, money, bank }) {
         <Stat label="Agreed, still to come" value={rand(Number(money.now?.still_owed || 0))}>What active members still owe on their plans</Stat>
         <Stat label="Runway" value={!cash ? '—' : cash.runway === null ? 'Cash positive' : months(cash.runway)}>
           {cash
-            ? `${rand(bank.balance)} in the bank on ${formatDate(bank.asOf)}. ${cash.cover === null ? '' : `With no income at all it covers ${months(cash.cover)} of costs, your pay included.`}`
-            : 'Add your bank balance on Finances to see this.'}
+            ? `${rand(inBank)} in the bank${savings > 0 ? `, ${rand(savings)} of it savings` : ''} (${formatDate(bank.Current.asOf)}). ${cash.cover === null ? '' : `With no income at all it covers ${months(cash.cover)} of costs, your pay included.`}`
+            : 'Add your current account balance on Finances to see this.'}
         </Stat>
         <Stat label="Job placements" value={t.placements}>{monthName(t.rows[0].month)} to {monthName(t.latest.month)}, with a placement date</Stat>
       </div>
