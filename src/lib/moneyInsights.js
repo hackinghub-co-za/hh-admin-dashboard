@@ -103,3 +103,33 @@ export function summariseMoney(raw) {
     memberIncome: member.income, newIncome, existingIncome: member.income - newIncome,
   };
 }
+
+export const rand = (n) => (n === null || n === undefined ? '—' : `${n <= -0.5 ? '−' : ''}R${Math.abs(Math.round(n)).toLocaleString('en-US')}`);
+export const pct = (n) => (n === null || n === undefined ? '—' : `${Math.round(n * 100)}%`);
+export const monthName = (key) => new Date(`${key}-01T12:00:00`).toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' });
+
+/** EFTs were hardly logged before this, so growth measured from earlier months looks too high. */
+export const FIRST_FULL_INCOME_MONTH = '2026-07';
+
+/** Turns get_investor_metrics' raw months into the Investor view's figures. */
+export function summariseTraction(raw) {
+  const rows = (raw?.months || []).map((m) => ({
+    month: m.month, income: Number(m.member_income), payers: Number(m.payers), placements: Number(m.placements),
+    prevPayers: Number(m.prev_payers), paidAgain: Number(m.paid_again),
+    payerRetention: ratio(Number(m.paid_again), Number(m.prev_payers)),
+    activeStart: m.active_start, activeKept: m.active_kept,
+    memberRetention: m.active_start === null ? null : ratio(Number(m.active_kept), Number(m.active_start)),
+  }));
+  const recent = rows.slice(-3);
+  const before = rows.slice(-6, -3);
+  const add = (list, k) => list.reduce((sum, r) => sum + r[k], 0);
+  return {
+    rows,
+    runRate: recent.length ? (add(recent, 'income') / recent.length) * 12 : null,
+    growth: before.length === 3 && add(before, 'income') > 0 ? add(recent, 'income') / add(before, 'income') - 1 : null,
+    growthIsInflated: before.length === 3 && before[0].month < FIRST_FULL_INCOME_MONTH,
+    payerRetention: ratio(add(recent, 'paidAgain'), add(recent, 'prevPayers')),
+    latest: rows[rows.length - 1] || null,
+    placements: add(rows, 'placements'),
+  };
+}

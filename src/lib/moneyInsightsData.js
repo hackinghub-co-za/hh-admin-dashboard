@@ -9,3 +9,10 @@ export async function fetchMoneyInsights(from, to) {
   if (error) throw error;
   return data;
 }
+
+/** Month-by-month traction for the Investor view. Same admin-only rule. */
+export async function fetchInvestorMetrics() {
+  const { data, error } = await supabase.rpc('get_investor_metrics');
+  if (error) throw error;
+  return data;
+}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { monthKey } from '../lib/incomeData';
-import { periodOptions, summariseMoney } from '../lib/moneyInsights';
+import { monthName, pct, periodOptions, rand, summariseMoney } from '../lib/moneyInsights';
 import { fetchMoneyInsights } from '../lib/moneyInsightsData';
 import { friendlyErrorMessage } from '../lib/errorMessages';
 
@@ -16,10 +16,6 @@ const MOCK = {
   now: { active: 36, paid_30d: 25, finished_paying: 6, still_owed: 60000, left_with_reason: 10, left_financial: 4 },
 };
 
-const rand = (n) => (n === null || n === undefined ? '—' : `${n <= -0.5 ? '−' : ''}R${Math.abs(Math.round(n)).toLocaleString('en-US')}`);
-const pct = (n) => (n === null ? '—' : `${Math.round(n * 100)}%`);
-const monthName = (key) => new Date(`${key}-01T12:00:00`).toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' });
-
 const muted = { fontSize: '0.8rem', color: 'var(--text-muted)' };
 const cell = { padding: '10px 0 10px 12px', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
 const head = { ...cell, color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'normal' };
@@ -27,7 +23,7 @@ const first = { textAlign: 'left', paddingLeft: 0 };
 const line = { borderBottom: '1px solid var(--border-color)' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '24px', marginBottom: '24px' };
 
-function Bar({ label, note, value, width, left = 0, cost = false, bold = false }) {
+export function Bar({ label, note, value, width, left = 0, cost = false, bold = false }) {
   return (
     <div style={{ marginBottom: '12px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '0.85rem', marginBottom: '5px', fontWeight: bold ? 700 : 400 }}>
@@ -41,7 +37,7 @@ function Bar({ label, note, value, width, left = 0, cost = false, bold = false }
   );
 }
 
-function Stat({ label, value, children }) {
+export function Stat({ label, value, children }) {
   return (
     <div className="glass-card">
       <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', fontWeight: 600, marginBottom: '12px' }}>{label}</div>
@@ -51,7 +47,7 @@ function Stat({ label, value, children }) {
   );
 }
 
-function Table({ headers, rows }) {
+export function Table({ headers, rows }) {
   return (
     <div style={{ overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>

@@ -104,3 +104,74 @@ END;
 $$;
 REVOKE EXECUTE ON FUNCTION public.get_money_insights(DATE, DATE) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_money_insights(DATE, DATE) TO authenticated;
+
+-- =========================================================================
+-- INVESTOR VIEW (2026-12-19)
+-- =========================================================================
+-- Month-by-month traction for the Investor view on Insights: up to the last
+-- 12 full months, starting no earlier than the first payment on record.
+--   paid_again  - of last month's payers, how many paid again this month. A
+--                 member who finished paying counts as not paying again, so
+--                 this reads a little low.
+--   active_start/active_kept - members at the start of the month, and how
+--                 many of them were still members at the end. Null before
+--                 leaving dates were recorded (left_dates_from).
+-- Margin, CAC and lifetime value come from get_money_insights. Admin only.
+CREATE OR REPLACE FUNCTION public.get_investor_metrics()
+RETURNS JSONB
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_this DATE := date_trunc('month', now() AT TIME ZONE 'Africa/Johannesburg')::date;
+  v_from DATE;
+  v JSONB;
+BEGIN
+  IF NOT public.is_admin(auth.uid()) THEN
+    RAISE EXCEPTION 'Not allowed';
+  END IF;
+
+  SELECT GREATEST((v_this - interval '12 months')::date, date_trunc('month', LEAST(
+      (SELECT min(paid_at AT TIME ZONE 'Africa/Johannesburg') FROM public.payfast_transactions WHERE payment_status = 'COMPLETE'),
+      (SELECT min(date AT TIME ZONE 'Africa/Johannesburg') FROM public.eft_payments WHERE status = 'COMPLETE')))::date)
+    INTO v_from;
+
+  WITH payer_month AS (
+    SELECT DISTINCT em, date_trunc('month', d)::date AS mo FROM (
+      SELECT lower(email) AS em, paid_at AT TIME ZONE 'Africa/Johannesburg' AS d
+      FROM public.payfast_transactions WHERE payment_status = 'COMPLETE' AND amount > 0
+      UNION ALL
+      SELECT lower(email), date AT TIME ZONE 'Africa/Johannesburg'
+      FROM public.eft_payments WHERE status = 'COMPLETE' AND amount > 0) x
+  ),
+  mem AS (
+    SELECT m.status, (m.left_at AT TIME ZONE 'Africa/Johannesburg')::date AS left_on,
+           public._member_joined_on(m.email) AS joined_on,
+           COALESCE(m.job_placed_date::date, (m.job_placed_at AT TIME ZONE 'Africa/Johannesburg')::date) AS placed_on
+    FROM public.member_profiles m
+  ),
+  tracked AS (SELECT date_trunc('month', min(left_on))::date AS mo FROM mem WHERE status = 'Left'),
+  months AS (
+    SELECT i.month AS mo, i.payfast + i.eft + i.deposits AS member_income
+    FROM public.get_monthly_income(v_from, (v_this - interval '1 month')::date) i
+  )
+  SELECT jsonb_build_object(
+    'left_dates_from', (SELECT to_char(mo, 'YYYY-MM') FROM tracked),
+    'months', COALESCE(jsonb_agg(jsonb_build_object(
+      'month', to_char(m.mo, 'YYYY-MM'),
+      'member_income', m.member_income,
+      'payers', (SELECT count(*) FROM payer_month p WHERE p.mo = m.mo),
+      'prev_payers', (SELECT count(*) FROM payer_month p WHERE p.mo = (m.mo - interval '1 month')::date),
+      'paid_again', (SELECT count(*) FROM payer_month p JOIN payer_month q USING (em)
+                     WHERE p.mo = (m.mo - interval '1 month')::date AND q.mo = m.mo),
+      'active_start', CASE WHEN m.mo >= (SELECT mo FROM tracked) THEN
+        (SELECT count(*) FROM mem x WHERE x.joined_on < m.mo AND (x.status <> 'Left' OR x.left_on >= m.mo)) END,
+      'active_kept', CASE WHEN m.mo >= (SELECT mo FROM tracked) THEN
+        (SELECT count(*) FROM mem x WHERE x.joined_on < m.mo AND (x.status <> 'Left' OR x.left_on >= m.mo + interval '1 month')) END,
+      'placements', (SELECT count(*) FROM mem x WHERE date_trunc('month', x.placed_on)::date = m.mo)
+    ) ORDER BY m.mo), '[]'::jsonb))
+  INTO v FROM months m;
+  RETURN v;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.get_investor_metrics() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_investor_metrics() TO authenticated;

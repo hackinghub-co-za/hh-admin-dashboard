@@ -57,6 +57,7 @@ import { fetchUpcomingEftPayments } from '../../lib/eftPlansData';
 import { forecastExpenses } from '../../lib/financeForecast';
 import { EXPENSE_PURPOSES, PURPOSE_HINTS, suggestPurpose } from '../../lib/moneyInsights';
 import MoneyInsights from '../../components/MoneyInsights';
+import InvestorInsights from '../../components/InvestorInsights';
 
 // Current month in South African time, as "YYYY-MM". Module scope so the
 // clock read stays out of the component's render body.
@@ -6436,6 +6437,7 @@ Pick new people to present next Sunday`;
           </div>
 
           {isFounder && <MoneyInsights isMockSession={isMockSession} />}
+          {isFounder && <InvestorInsights isMockSession={isMockSession} />}
 
           <div className="dashboard-grid" style={{ marginBottom: '32px' }}>
             <div className="glass-card">
