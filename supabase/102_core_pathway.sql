@@ -64,7 +64,7 @@ AS $$
     AND ri.phase = 'Core Foundations'
     AND ri.completed
     AND ri.title IN ('Immersive Labs', 'TryHackMe Pre-Security', 'TryHackMe Cyber 101',
-                     'AZ-900', 'AI-901', 'SC-900', 'CompTIA Security+');
+                     'AZ-900', 'AI-901', 'Introduction to AI Security', 'SC-900', 'CompTIA Security+');
 $$;
 REVOKE EXECUTE ON FUNCTION public._core_foundations_done(TEXT) FROM PUBLIC, anon, authenticated;
 
@@ -316,7 +316,7 @@ BEGIN
   FROM public.roadmap_items
   WHERE member_email = p_email AND phase = 'Core Foundations' AND completed
     AND title IN ('Immersive Labs', 'TryHackMe Pre-Security', 'TryHackMe Cyber 101',
-                  'AZ-900', 'AI-901', 'SC-900', 'CompTIA Security+');
+                  'AZ-900', 'AI-901', 'Introduction to AI Security', 'SC-900', 'CompTIA Security+');
 
   FOREACH v_cp IN ARRAY ARRAY[2, 4] LOOP
     IF v_done < v_cp THEN RETURN NULL; END IF;
@@ -358,7 +358,7 @@ BEGIN
 
   IF p_completed AND NOT v_was_completed AND v_phase = 'Core Foundations'
      AND v_title IN ('Immersive Labs', 'TryHackMe Pre-Security', 'TryHackMe Cyber 101',
-                     'AZ-900', 'AI-901', 'SC-900', 'CompTIA Security+')
+                     'AZ-900', 'AI-901', 'Introduction to AI Security', 'SC-900', 'CompTIA Security+')
      AND public._core_pathway_active_checkpoint(v_email) IS NOT NULL THEN
     RAISE EXCEPTION 'Book your checkpoint 1-on-1 before ticking off more Core Foundations items.';
   END IF;
@@ -380,6 +380,26 @@ REVOKE EXECUTE ON FUNCTION public.toggle_my_roadmap_item(BIGINT, BOOLEAN) FROM P
 -- =========================================================================
 DELETE FROM public.roadmap_item_subtasks WHERE item_title = 'CISCO Junior Cyber Pathway';
 DELETE FROM public.roadmap_items WHERE phase = 'Core Foundations' AND title = 'CISCO Junior Cyber Pathway';
+
+-- =========================================================================
+-- AI-901 REPLACED IN CORE FOUNDATIONS (2026-12-19) by the free, cloud-neutral
+-- "Introduction to AI Security" from AI Security University. AI-901 is now
+-- on the AI Security specialization (memberOptions.js). Members who finished
+-- AI-901, ticked any of its steps or have the exam on the Cert Calendar keep
+-- it: the functions above count either title, and a member only ever has one
+-- of them. Everyone else's item is renamed in place, keeping its position
+-- and due date. Idempotent.
+-- =========================================================================
+UPDATE public.roadmap_items ri
+SET title = 'Introduction to AI Security', detail = 'Free course', platform = DEFAULT
+WHERE ri.phase = 'Core Foundations' AND ri.title = 'AI-901' AND NOT ri.completed
+  AND NOT EXISTS (SELECT 1 FROM public.roadmap_item_subtasks st
+                  WHERE st.member_email = ri.member_email AND st.item_title = 'AI-901' AND st.completed)
+  AND NOT EXISTS (SELECT 1 FROM public.cert_calendar c
+                  WHERE lower(c.member_email) = ri.member_email AND c.cert_name ILIKE '%AI-901%')
+  AND NOT EXISTS (SELECT 1 FROM public.roadmap_items o
+                  WHERE o.member_email = ri.member_email AND o.phase = 'Core Foundations'
+                    AND o.title = 'Introduction to AI Security');
 
 -- =========================================================================
 -- OFFENSIVE SECURITY -> CYBERSECURITY ANALYST (2026-10-22)

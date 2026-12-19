@@ -27,7 +27,7 @@ describe('Azure to AWS table', () => {
     });
   });
 
-  it('gives the three Core Foundations equivalents subtasks and pricing', () => {
+  it('gives the three Microsoft fundamentals equivalents subtasks and pricing', () => {
     ['AZ-900', 'AI-901', 'SC-900'].forEach((azure) => {
       const aws = AZURE_TO_AWS[azure];
       expect(CORE_FOUNDATION_SUBTASKS[aws]?.length, `${aws} subtasks`).toBeGreaterThan(0);

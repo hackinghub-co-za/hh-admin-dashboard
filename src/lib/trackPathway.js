@@ -42,6 +42,7 @@ export const CERT_STUDY_WEEKS = {
   'Okta Certified Professional': ASSOCIATE,
   'CyberArk Defender': ASSOCIATE,
   'SailPoint Certified Identity Security Administrator': ASSOCIATE,
+  'AI-901': FOUNDATION,
   'AI-103': ASSOCIATE,
   'CompTIA SecAI+': ASSOCIATE,
   CCNA: ADVANCED,

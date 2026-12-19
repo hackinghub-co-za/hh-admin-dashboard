@@ -419,7 +419,7 @@ function PathwayBody({ track, isTrack, today, pathway, setPathway, config, view,
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
               {plan.milestones.map((m) => (
                 <div key={m.label} style={{ padding: '10px 12px', borderRadius: 'var(--border-radius-sm)', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)' }}>
-                  <div style={smallLabel}>{m.label}, {m.at} of {config.catalogTitles.length}</div>
+                  <div style={smallLabel}>{m.label}, {m.at} of {config.total ?? config.catalogTitles.length}</div>
                   <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{delta(m.week)}</div>
                 </div>
               ))}

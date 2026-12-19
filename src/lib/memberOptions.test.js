@@ -10,6 +10,11 @@ import {
   ROADMAP_ITEM_INFO,
   CERT_CATALOG_BY_VENDOR,
   CORE_FOUNDATIONS_CATALOG,
+  CORE_FOUNDATIONS_RETIRED,
+  CORE_FOUNDATION_TITLES,
+  CORE_FOUNDATION_SUBTASKS,
+  ROADMAP_ITEM_LINKS,
+  missingCoreFoundations,
   CORE_FOUNDATION_PRICING,
   QUALIFICATION_LEVELS,
   QUALIFICATION_STATUSES,
@@ -18,6 +23,7 @@ import {
 } from './memberOptions';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import process from 'node:process';
 import { displayTitleFor } from './cloudPlatform';
 
 describe('matchExamReadinessCert', () => {
@@ -167,14 +173,14 @@ describe('CORE_FOUNDATION_PRICING', () => {
     });
   });
 
-  it('tags exactly Immersive Labs and the free AWS Skill Builder course as free', () => {
+  it('tags exactly the free items as free', () => {
     const free = Object.entries(CORE_FOUNDATION_PRICING).filter(([, v]) => v.free).map(([k]) => k).sort();
-    expect(free).toEqual(['AWS Security Fundamentals', 'Immersive Labs']);
+    expect(free).toEqual(['AWS Security Fundamentals', 'Immersive Labs', 'Introduction to AI Security']);
   });
 
-  it('only prices real catalog items or their AWS equivalents', () => {
-    const titles = new Set(CORE_FOUNDATIONS_CATALOG.map((c) => displayTitleFor(c.title, 'Azure')));
-    CORE_FOUNDATIONS_CATALOG.forEach((c) => titles.add(displayTitleFor(c.title, 'AWS')));
+  it('only prices Core items (retired ones too) or their AWS equivalents', () => {
+    const titles = new Set(CORE_FOUNDATION_TITLES);
+    CORE_FOUNDATION_TITLES.forEach((t) => titles.add(displayTitleFor(t, 'AWS')));
     Object.keys(CORE_FOUNDATION_PRICING).forEach((k) => expect(titles.has(k)).toBe(true));
   });
 });
@@ -202,5 +208,43 @@ describe('qualification options match 109_qualifications.sql', () => {
   it('the final-year answer has a column and is saved through the same function', () => {
     expect(sql).toContain('qualification_final_year BOOLEAN');
     expect(sql).toContain('p_final_year BOOLEAN');
+  });
+});
+
+describe('Core Foundations catalog', () => {
+  const titles = CORE_FOUNDATIONS_CATALOG.map((c) => c.title);
+
+  it('gives every item steps, a link or guide, and info', () => {
+    titles.forEach((t) => {
+      expect(CORE_FOUNDATION_SUBTASKS[t]?.length, `${t} steps`).toBeGreaterThan(0);
+      expect(ROADMAP_ITEM_LINKS[t] || t === 'CompTIA Security+', `${t} link`).toBeTruthy();
+      expect(ROADMAP_ITEM_INFO[t] && ROADMAP_ITEM_DESCRIPTIONS[t], `${t} info`).toBeTruthy();
+    });
+  });
+
+  it('never adds the replacement for a retired item the member still has', () => {
+    expect(missingCoreFoundations([])).toHaveLength(7);
+    expect(missingCoreFoundations(titles)).toHaveLength(0);
+    expect(missingCoreFoundations(titles.map((t) => (t === 'Introduction to AI Security' ? 'AI-901' : t)))).toHaveLength(0);
+    Object.entries(CORE_FOUNDATIONS_RETIRED).forEach(([old, now]) => {
+      expect(titles).not.toContain(old);
+      expect(titles).toContain(now);
+    });
+  });
+
+  it('puts AI-901 on the AI Security track', () => {
+    expect(SPECIALIZATION_CATALOGS['AI Security'].items.map((i) => i.title)).toContain('AI-901');
+  });
+
+  // Four database functions repeat these titles; one that drifts would lock
+  // a member out or count them short without any error.
+  it('matches the titles in the database functions', () => {
+    const read = (f) => readFileSync(resolve(process.cwd(), 'supabase', f), 'utf8');
+    const lists = [...read('102_core_pathway.sql').matchAll(/title IN \(('Immersive Labs'[^)]*)\)/g), ...read('059_linkedin_weekly_post.sql').matchAll(/title IN \(\s*('Immersive Labs'[^)]*)\)/g)];
+    expect(lists).toHaveLength(4);
+    lists.forEach(([, body]) => expect([...body.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual([...CORE_FOUNDATION_TITLES].sort()));
+    const assigned = [...read('028_roadmap.sql').matchAll(/VALUES\s*\(('Immersive Labs'[\s\S]*?)\) AS c\(title, detail, ord\)/g)];
+    expect(assigned).toHaveLength(3);
+    assigned.forEach(([, body]) => expect([...body.matchAll(/\(?'([^']+)', '[^']*', \d+\)/g)].map((m) => m[1]).sort()).toEqual([...titles].sort()));
   });
 });

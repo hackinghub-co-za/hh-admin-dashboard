@@ -45,7 +45,7 @@ describe('buildPathway for a brand new member', () => {
     expect(ends(plan)['AZ-900']).toBe(4);
     expect(plan.minMetWeek).toBe(13);
     expect(plan.unlockWeek).toBe(13);
-    expect(plan.afterUnlock).toEqual(['AI-901', 'CompTIA Security+']);
+    expect(plan.afterUnlock).toEqual(['Introduction to AI Security', 'CompTIA Security+']);
   });
   it('stretches sprints at lower paces', () => {
     const slow = buildPathway(blank(), prefs({ weeklyHours: 3 }), 1);
@@ -65,7 +65,7 @@ describe('buildPathway for a member with backlog progress', () => {
     expect(plan.doneCount).toBe(2);
     // Two more items reach the unlock: SC-900 and the first lab item.
     expect(plan.unlockWeek).toBe(Math.max(ends(plan)['SC-900'], ends(plan)['Immersive Labs']));
-    expect(plan.afterUnlock).toEqual(['AI-901', 'CompTIA Security+']);
+    expect(plan.afterUnlock).toEqual(['Introduction to AI Security', 'CompTIA Security+']);
   });
   it('shortens items already part-done', () => {
     const s = blank();
@@ -87,16 +87,29 @@ describe('buildPathway for a member with backlog progress', () => {
   });
 });
 
+describe('a retired item still on a roadmap', () => {
+  it('counts AI-901 in the slot of the course that replaced it', () => {
+    const s = blank();
+    delete s['Introduction to AI Security'];
+    s['AI-901'] = { completed: true, fraction: 1 };
+    const plan = buildPathway(s, prefs(), 1);
+    expect(plan.doneCount).toBe(1);
+    expect(plan.config.total).toBe(7);
+    s['AI-901'] = { completed: false, fraction: 0 };
+    expect(buildPathway(s, prefs(), 1).afterUnlock).toContain('AI-901');
+  });
+});
+
 describe('items missing from a roadmap', () => {
   it('schedules only what the member actually has', () => {
     const s = blank();
     delete s['SC-900'];
     delete s['TryHackMe Cyber 101'];
-    delete s['AI-901'];
+    delete s['Introduction to AI Security'];
     const plan = buildPathway(s, prefs(), 1);
     expect(plan.labs.map((b) => b.title)).toEqual(['Immersive Labs', 'TryHackMe Pre-Security']);
     expect(plan.certs.map((c) => c.title)).toEqual(['AZ-900']);
-    expect(plan.afterUnlock).not.toContain('AI-901');
+    expect(plan.afterUnlock).not.toContain('Introduction to AI Security');
   });
 });
 

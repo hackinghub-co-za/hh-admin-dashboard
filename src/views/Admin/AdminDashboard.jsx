@@ -30,7 +30,7 @@ import PathwayStaffNote from '../../components/PathwayStaffNote';
 // payfast_transactions table (see 033_payfast_transactions.sql PART 2) and
 // the real file has been removed and purged from git history entirely.
 import payfastTransactionsMockData from '../../data/payfastTransactions.mock.json';
-import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, SPECIALTIES, JOB_READINESS_STAGES, MEMBERSHIP_TIERS } from '../../lib/memberOptions';
+import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_TITLES, missingCoreFoundations, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, SPECIALTIES, JOB_READINESS_STAGES, MEMBERSHIP_TIERS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import {
   fetchMemberProfiles,
@@ -365,7 +365,7 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   const handleAddStandardFoundations = async () => {
     if (!roadmapMemberEmail) return;
     const existingTitles = new Set(roadmapItems.filter((i) => i.phase === 'Core Foundations' && i.category === 'Certifications').map((i) => i.title));
-    const missing = CORE_FOUNDATIONS_CATALOG.filter((c) => !existingTitles.has(c.title));
+    const missing = missingCoreFoundations(existingTitles);
     if (missing.length === 0) return;
 
     setAddingStandardFoundations(true);
@@ -4420,10 +4420,10 @@ Pick new people to present next Sunday`;
       const existingCategories = [...new Set(roadmapItems.map((i) => i.category))];
       const completedCount = roadmapItems.filter((i) => i.completed).length;
       const roadmapProgress = roadmapItems.length ? Math.round((completedCount / roadmapItems.length) * 100) : 0;
-      const catalogTitles = new Set(CORE_FOUNDATIONS_CATALOG.map((c) => c.title));
+      const catalogTitles = CORE_FOUNDATION_TITLES;
       const coreFoundationsDone = roadmapItems.filter((i) => i.phase === 'Core Foundations' && i.category === 'Certifications' && catalogTitles.has(i.title) && i.completed).length;
       const coreFoundationsMet = coreFoundationsDone >= CORE_FOUNDATIONS_MIN_REQUIRED;
-      const missingFoundationsCount = CORE_FOUNDATIONS_CATALOG.length - roadmapItems.filter((i) => i.phase === 'Core Foundations' && i.category === 'Certifications' && catalogTitles.has(i.title)).length;
+      const missingFoundationsCount = missingCoreFoundations(roadmapItems.filter((i) => i.phase === 'Core Foundations' && i.category === 'Certifications').map((i) => i.title)).length;
       const specializationEligible = coreFoundationsDone >= SPECIALIZATION_UNLOCK_MIN;
       const foundationsApproved = !!roadmapSelected?.profile?.roadmapFoundationsApproved;
       const specializationUnlocked = specializationEligible && foundationsApproved;

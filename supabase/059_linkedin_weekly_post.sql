@@ -191,7 +191,7 @@ BEGIN
         AND ri.completed = true
         AND ri.title IN (
           'Immersive Labs', 'TryHackMe Pre-Security',
-          'TryHackMe Cyber 101', 'AZ-900', 'AI-901', 'SC-900', 'CompTIA Security+'
+          'TryHackMe Cyber 101', 'AZ-900', 'AI-901', 'Introduction to AI Security', 'SC-900', 'CompTIA Security+'
         )
     ) >= 4
     AND NOT EXISTS (

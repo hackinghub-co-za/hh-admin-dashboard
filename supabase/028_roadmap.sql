@@ -562,7 +562,7 @@ BEGIN
     ('TryHackMe Pre-Security', '', 3),
     ('TryHackMe Cyber 101', '', 4),
     ('AZ-900', '', 5),
-    ('AI-901', '', 6),
+    ('Introduction to AI Security', 'Free course', 6),
     ('SC-900', '', 7),
     ('CompTIA Security+', '', 8)
   ) AS c(title, detail, ord)
@@ -571,7 +571,9 @@ BEGIN
     WHERE ri.member_email = v_email
       AND ri.phase = 'Core Foundations'
       AND ri.category = 'Certifications'
-      AND ri.title = c.title
+      AND (ri.title = c.title
+           -- AI-901 fills this slot for members who had started it (102).
+           OR (c.title = 'Introduction to AI Security' AND ri.title = 'AI-901'))
   );
 
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
@@ -607,7 +609,7 @@ CROSS JOIN (VALUES
   ('TryHackMe Pre-Security', '', 3),
   ('TryHackMe Cyber 101', '', 4),
   ('AZ-900', '', 5),
-  ('AI-901', '', 6),
+  ('Introduction to AI Security', 'Free course', 6),
   ('SC-900', '', 7),
   ('CompTIA Security+', '', 8)
 ) AS c(title, detail, ord)
@@ -616,7 +618,9 @@ WHERE NOT EXISTS (
   WHERE ri2.member_email = qualifying.member_email
     AND ri2.phase = 'Core Foundations'
     AND ri2.category = 'Certifications'
-    AND ri2.title = c.title
+    AND (ri2.title = c.title
+         -- AI-901 fills this slot for members who had started it (102).
+         OR (c.title = 'Introduction to AI Security' AND ri2.title = 'AI-901'))
 );
 
 -- =========================================================================
@@ -894,7 +898,7 @@ BEGIN
     ('TryHackMe Pre-Security', '', 3),
     ('TryHackMe Cyber 101', '', 4),
     ('AZ-900', '', 5),
-    ('AI-901', '', 6),
+    ('Introduction to AI Security', 'Free course', 6),
     ('SC-900', '', 7),
     ('CompTIA Security+', '', 8)
   ) AS c(title, detail, ord)
@@ -903,7 +907,9 @@ BEGIN
     WHERE ri.member_email = v_email
       AND ri.phase = 'Core Foundations'
       AND ri.category = 'Certifications'
-      AND ri.title = c.title
+      AND (ri.title = c.title
+           -- AI-901 fills this slot for members who had started it (102).
+           OR (c.title = 'Introduction to AI Security' AND ri.title = 'AI-901'))
   );
 
   GET DIAGNOSTICS v_inserted = ROW_COUNT;

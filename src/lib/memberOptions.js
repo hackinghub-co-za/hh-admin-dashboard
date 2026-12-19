@@ -98,11 +98,27 @@ export const CORE_FOUNDATIONS_CATALOG = [
   { title: 'TryHackMe Pre-Security', defaultDetail: '' },
   { title: 'TryHackMe Cyber 101', defaultDetail: '' },
   { title: 'AZ-900', defaultDetail: '' },
-  { title: 'AI-901', defaultDetail: '' },
+  { title: 'Introduction to AI Security', defaultDetail: 'Free course' },
   { title: 'SC-900', defaultDetail: '' },
   { title: 'CompTIA Security+', defaultDetail: '' },
 ];
 export const CORE_FOUNDATIONS_MIN_REQUIRED = 4;
+
+// Items that left the catalog but stay on the roadmaps of members who had
+// finished or started them, filling the slot of what replaced them. They
+// still count towards the minimum, and a member never gets both.
+// AI-901 moved to the AI Security specialization on 2026-12-19 (the data
+// change is at the end of supabase/102_core_pathway.sql).
+export const CORE_FOUNDATIONS_RETIRED = { 'AI-901': 'Introduction to AI Security' };
+
+/** Every title that counts as a Core Foundations item, retired ones included. */
+export const CORE_FOUNDATION_TITLES = new Set([...CORE_FOUNDATIONS_CATALOG.map((c) => c.title), ...Object.keys(CORE_FOUNDATIONS_RETIRED)]);
+
+/** The catalog items a member still lacks, given the Core titles they have. */
+export function missingCoreFoundations(titles) {
+  const filled = new Set([...titles].map((t) => CORE_FOUNDATIONS_RETIRED[t] || t));
+  return CORE_FOUNDATIONS_CATALOG.filter((c) => !filled.has(c.title));
+}
 
 // What each Core Foundations item costs a member, shown in the item's info
 // modal (CoreFoundationInfoModal.jsx) so nobody finds out at the checkout.
@@ -120,6 +136,7 @@ export const CORE_FOUNDATION_PRICING = {
   'TryHackMe Pre-Security': { price: 'About R1,200 a year', free: false, note: 'A TryHackMe Premium subscription, which also covers Cyber 101. The first rooms are free.' },
   'TryHackMe Cyber 101': { price: 'About R1,200 a year', free: false, note: 'The same TryHackMe Premium subscription as Pre-Security. The first rooms are free.' },
   'AZ-900': { price: 'About R700', free: false, note: 'The exam fee. Free if you claim a YES x Microsoft voucher while they last.' },
+  'Introduction to AI Security': { price: 'Free', free: true, note: 'The course and its certificate are both free. You sign up with AI Security University.' },
   'AI-901': { price: 'About R700', free: false, note: 'The exam fee, at the same level as the other Microsoft Fundamentals exams. Microsoft sets the exact price by country.' },
   'SC-900': { price: 'About R700', free: false, note: 'The exam fee, at the same level as AZ-900. Free if you claim a YES x Microsoft voucher while they last.' },
   'CompTIA Security+': { price: 'R5,412', free: false, note: 'The exam fee.' },
@@ -172,6 +189,19 @@ export const CORE_FOUNDATION_SUBTASKS = {
     { key: 'az900-2', label: 'Describe Azure architecture and services' },
     { key: 'az900-3', label: 'Describe Azure management and governance' },
   ],
+  // The course's nine sessions and its final quiz (aisec.university, 2026-12-19).
+  'Introduction to AI Security': [
+    { key: 'aisec-1', label: 'What is AI security?' },
+    { key: 'aisec-2', label: 'Data poisoning and training data risks' },
+    { key: 'aisec-3', label: 'Adversarial attacks' },
+    { key: 'aisec-4', label: 'Prompt injection and LLM security' },
+    { key: 'aisec-5', label: 'Model extraction and IP protection' },
+    { key: 'aisec-6', label: 'Privacy risks' },
+    { key: 'aisec-7', label: 'AI supply chain security' },
+    { key: 'aisec-8', label: 'Securing AI in production' },
+    { key: 'aisec-9', label: 'Governance, compliance and responsible AI' },
+    { key: 'aisec-quiz', label: 'Pass the final quiz (80% or more)' },
+  ],
   'AI-901': [
     { key: 'ai900-1', label: 'AI workloads and considerations' },
     { key: 'ai900-2', label: 'Fundamental principles of machine learning on Azure' },
@@ -205,6 +235,7 @@ export const ROADMAP_ITEM_LINKS = {
   'TryHackMe Pre-Security': 'https://tryhackme.com/paths',
   'TryHackMe Cyber 101': 'https://tryhackme.com/paths',
   'AZ-900': 'https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/?practice-assessment-type=certification',
+  'Introduction to AI Security': 'https://aisec.university/courses/introduction-to-ai-security',
   'AI-901': 'https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-fundamentals/',
   'SC-900': 'https://learn.microsoft.com/en-us/credentials/certifications/security-compliance-and-identity-fundamentals/?practice-assessment-type=certification',
   // IAM specialization (SPECIALIZATION_CATALOGS.IAM below)
@@ -299,7 +330,7 @@ export const ROADMAP_ITEM_DESCRIPTIONS = {
   'TryHackMe Pre-Security': 'Intro to Networking, Web & Security Basics',
   'TryHackMe Cyber 101': 'Practical Intro to Common Cyber Attacks & Tools',
   'AZ-900': 'Azure Fundamentals',
-  'AI-901': 'AI Fundamentals',
+  'Introduction to AI Security': 'Free Intro to How AI Systems Are Attacked & Defended',
   'SC-900': 'Security, Compliance & Identity Fundamentals',
   'CompTIA Security+': 'Core Security Principles & Best Practices',
   // Specialization - SOC
@@ -339,6 +370,7 @@ export const ROADMAP_ITEM_DESCRIPTIONS = {
   'CyberArk Defender': 'Privileged Access Management (PAM)',
   'SailPoint Certified Identity Security Administrator': 'Identity Governance & Administration',
   // Specialization - AI Security
+  'AI-901': 'AI Fundamentals',
   'AI-103': 'Building AI Apps & Agents on Azure',
   'CompTIA SecAI+': 'Security Fundamentals for AI Systems',
   'OWASP Top 10 for LLM Applications': 'The Standard Reference for LLM Vulnerabilities',
@@ -423,9 +455,13 @@ export const ROADMAP_ITEM_INFO = {
     teaches: "Core cloud concepts - what Azure actually is, its main services, how pricing works, and basic governance - with zero prior cloud experience assumed.",
     journey: "The overwhelming majority of companies you'll interview at run at least part of their infrastructure on a cloud platform. This is a fast, cheap way to speak that language credibly in an interview, no matter which of the 8 specializations you end up on.",
   },
+  'Introduction to AI Security': {
+    teaches: "How AI systems get attacked and how to defend them - data poisoning, prompt injection, model theft, privacy and supply chain risks - in nine short sessions of about 80 minutes in total. No AI or security background needed.",
+    journey: "AI is already inside the tools you'll use day to day, and AI Security is one of the 8 specialization tracks here. This gives you the vocabulary early, isn't tied to any one cloud provider, and ends with a certificate you can add to LinkedIn.",
+  },
   'AI-901': {
     teaches: "What AI and machine learning actually are, common AI workloads, and responsible AI principles - no coding or data science background needed.",
-    journey: "AI is already showing up inside the tools you'll use day to day - SOC copilots, AI-assisted code review - and AI Security is one of the 8 specialization tracks here. This gives you the vocabulary to understand what you're securing before you ever specialize in securing it.",
+    journey: "You can't secure AI systems without knowing how they work. This is the gentlest start on the AI Security track, and it sets you up for AI-103 next.",
   },
   'SC-900': {
     teaches: "The building blocks of identity, access management, and compliance in a Microsoft cloud environment - Zero Trust, MFA, and the reasoning behind access controls.",
@@ -886,6 +922,7 @@ export const SPECIALIZATION_CATALOGS = {
   'AI Security': {
     category: 'AI Security',
     items: [
+      { title: 'AI-901', defaultDetail: '' },
       { title: 'AI-103', defaultDetail: '' },
       { title: 'CompTIA SecAI+', defaultDetail: '' },
       { title: 'OWASP Top 10 for LLM Applications', defaultDetail: '' },
@@ -1114,6 +1151,10 @@ export const CERT_CATALOG_BY_VENDOR = [
       'AZ-305', 'AZ-400', 'SC-100',
       'AI-103',
     ],
+  },
+  {
+    vendor: 'AI Security University',
+    certs: ['Introduction to AI Security'],
   },
   {
     vendor: 'GitHub',
@@ -1370,6 +1411,15 @@ export const CERT_DETAILS_BY_NAME = {
     description: 'Core cloud concepts - what Azure actually is, its main services, how pricing works, and basic governance - with zero prior cloud experience assumed.',
     domains: ['Cloud Concepts', 'Azure Architecture & Services', 'Azure Management & Governance'],
     prerequisites: 'None - a genuine starting point for Azure.',
+  },
+  'Introduction to AI Security': {
+    title: 'Introduction to AI Security (AI Security University)',
+    price: 'Free',
+    format: 'Online, Self-Paced (About 80 Minutes) + Final Quiz',
+    difficulty: 'Foundational AI Security',
+    description: 'A free introduction to how AI systems are attacked and defended, from data poisoning and prompt injection to running AI safely in production. Passing the quiz earns a certificate.',
+    domains: ['Data Poisoning', 'Adversarial Attacks', 'Prompt Injection & LLM Security', 'Model Extraction', 'Privacy & Supply Chain Risks', 'Governance & Responsible AI'],
+    prerequisites: 'None.',
   },
   'AI-901': {
     title: 'Microsoft Certified: Azure AI Fundamentals (AI-901)',

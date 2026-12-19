@@ -62,28 +62,34 @@ describe('track plans honour progress and rearranging', () => {
   const c = buildTrackConfig('AI Security');
   it('leaves finished items out and counts them toward the milestones', () => {
     const s = blankFor(c);
+    s['AI-901'] = { completed: true, fraction: 1 };
     s['AI-103'] = { completed: true, fraction: 1 };
     s['CompTIA SecAI+'] = { completed: true, fraction: 1 };
     s['THM AI Security'] = { completed: true, fraction: 1 };
     const plan = buildPathway(s, prefs(), 5, c);
-    expect(plan.doneCount).toBe(3);
+    expect(plan.doneCount).toBe(4);
     expect(plan.certs).toEqual([]);
-    expect(plan.milestones[0]).toMatchObject({ at: 3, reached: true, week: null });
+    expect(plan.milestones[0]).toMatchObject({ at: 4, reached: true, week: null });
     expect(plan.milestones[1].week).toBe(plan.lastWeek);
   });
   it('runs certificates back to back by default and lets one be moved', () => {
-    const plan = buildPathway(blankFor(c), prefs(), 1, c);
+    // Two certificates are enough to show the rules, so leave AI-901 off.
+    const two = () => { const s = blankFor(c); delete s['AI-901']; return s; };
+    const plan = buildPathway(two(), prefs(), 1, c);
     expect(plan.certs[0].start).toBe(1);
     expect(plan.certs[1].start).toBe(plan.certs[0].end + 1);
     // Swapping order means moving the first one out of the way.
-    const moved = buildPathway(blankFor(c), prefs({ certStarts: { 'AI-103': 12 } }), 1, c);
+    const moved = buildPathway(two(), prefs({ certStarts: { 'AI-103': 12 } }), 1, c);
     expect(moved.certs.map((x) => [x.title, x.start])).toEqual([['CompTIA SecAI+', 1], ['AI-103', 12]]);
     // A saved start that would overlap an earlier sprint is pushed later, never stacked.
-    const clash = buildPathway(blankFor(c), prefs({ certStarts: { 'CompTIA SecAI+': 3 } }), 1, c);
+    const clash = buildPathway(two(), prefs({ certStarts: { 'CompTIA SecAI+': 3 } }), 1, c);
     expect(clash.certs.map((x) => x.title)).toEqual(['AI-103', 'CompTIA SecAI+']);
     expect(clash.certs[1].start).toBe(clash.certs[0].end + 1);
     expect(checkCertMove(plan, 'CompTIA SecAI+', plan.certs[0].start)).toMatch(/one certificate sprint/);
     expect(checkCertMove(plan, 'CompTIA SecAI+', plan.certs[1].end + 5)).toBeNull();
+  });
+  it('starts the AI Security track with AI-901', () => {
+    expect(buildPathway(blankFor(c), prefs(), 1, c).certs.map((x) => x.title)).toEqual(['AI-901', 'AI-103', 'CompTIA SecAI+']);
   });
   it('gives no Core-only advice on a track', () => {
     const plan = buildPathway(blankFor(c), prefs({ labOrder: ['THM AI Security'] }), 1, c);

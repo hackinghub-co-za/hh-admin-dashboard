@@ -14,7 +14,7 @@
 // A pathway is described by a config ({ labs, certs, ... }); CORE_CONFIG is
 // Core Foundations, and trackPathway.js builds one per Specialization track.
 
-import { CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_SUBTASKS, CORE_FOUNDATIONS_MIN_REQUIRED, SPECIALIZATION_UNLOCK_MIN } from './memberOptions';
+import { CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_TITLES, CORE_FOUNDATION_SUBTASKS, CORE_FOUNDATIONS_MIN_REQUIRED, SPECIALIZATION_UNLOCK_MIN } from './memberOptions';
 
 export const LAB_ITEMS = ['Immersive Labs', 'TryHackMe Pre-Security', 'TryHackMe Cyber 101'];
 export const CERT_ITEMS = ['AZ-900', 'SC-900'];
@@ -63,7 +63,10 @@ export const CORE_CONFIG = {
   labs: LAB_HOURS,
   certs: { 'AZ-900': CERT_HOURS, 'SC-900': CERT_HOURS },
   defaultCertStarts: DEFAULT_CERT_STARTS,
-  catalogTitles: CORE_FOUNDATIONS_CATALOG.map((c) => c.title),
+  // Includes retired titles a member may still have in place of a newer one,
+  // so the count shown comes from `total`.
+  catalogTitles: [...CORE_FOUNDATION_TITLES],
+  total: CORE_FOUNDATIONS_CATALOG.length,
   milestones: [
     { at: CORE_FOUNDATIONS_MIN_REQUIRED, label: 'Minimum met' },
     { at: SPECIALIZATION_UNLOCK_MIN, label: 'Specialization unlock' },
@@ -191,7 +194,7 @@ export function buildPathway(status, prefs, now, config = CORE_CONFIG) {
     lastWeek,
     thisWeekLab: labs.find((b) => b.start <= now && now <= b.end) || labs[0] || null,
     thisWeekCert: certs.find((c) => c.start <= now && now <= c.end) || null,
-    // Catalog items that aren't in either lane (Core: Cisco, AI-901, Security+).
+    // Catalog items that aren't in either lane (Core: AI Security, Security+).
     afterUnlock: config.catalogTitles.filter((t) => !scheduledTitles.includes(t) && status[t] && !status[t].completed),
   };
 }

@@ -87,7 +87,7 @@ import { ONBOARDING_STEPS, STAFF_ONBOARDING_STEPS, WHATSAPP_COMMUNITY_URL, LESED
 import IntroBuilderModal from '../../components/IntroBuilderModal';
 import { firstNameOf, suggestFocusAreas } from '../../lib/introMessage';
 import { fetchMyRoomLogs } from '../../lib/roomLogData';
-import { LOCATIONS, QUALIFICATION_LEVELS, QUALIFICATION_STATUSES, QUALIFICATION_STUDY_YEARS, SPECIALTIES, ROADMAP_TRACKS, EMPLOYMENT_STATUSES, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, CORE_FOUNDATION_SUBTASKS, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_UNLOCK_PERCENT, ROADMAP_STALE_AFTER_DAYS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, AGES, GENDERS, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, CERT_CATALOG_BY_VENDOR, WHY_REASONS } from '../../lib/memberOptions';
+import { LOCATIONS, QUALIFICATION_LEVELS, QUALIFICATION_STATUSES, QUALIFICATION_STUDY_YEARS, SPECIALTIES, ROADMAP_TRACKS, EMPLOYMENT_STATUSES, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_TITLES, CORE_FOUNDATIONS_MIN_REQUIRED, CORE_FOUNDATION_SUBTASKS, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_UNLOCK_PERCENT, ROADMAP_STALE_AFTER_DAYS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, AGES, GENDERS, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, CERT_CATALOG_BY_VENDOR, WHY_REASONS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import { isSafeUrl } from '../../lib/safeUrl';
 import { friendlyMemberErrorMessage } from '../../lib/errorMessages';
@@ -781,7 +781,7 @@ const MOCK_ROADMAP_ITEMS = [
   { id: 1, phase: 'Core Foundations', category: 'Certifications', title: 'Immersive Labs', detail: '9/20 collections', dueDate: '2026-08-31', completed: true, sortOrder: 10, updatedAt: MOCK_ROADMAP_LAST_TOUCHED },
   { id: 3, phase: 'Core Foundations', category: 'Certifications', title: 'CompTIA Security+', detail: '', dueDate: '2026-08-28', completed: false, sortOrder: 30, updatedAt: MOCK_ROADMAP_LAST_TOUCHED },
   { id: 13, phase: 'Core Foundations', category: 'Certifications', title: 'AZ-900', detail: '', completed: true, sortOrder: 35, updatedAt: MOCK_ROADMAP_LAST_TOUCHED },
-  { id: 14, phase: 'Core Foundations', category: 'Certifications', title: 'AI-901', detail: '', completed: true, sortOrder: 36, updatedAt: MOCK_ROADMAP_LAST_TOUCHED },
+  { id: 14, phase: 'Core Foundations', category: 'Certifications', title: 'Introduction to AI Security', detail: '', completed: true, sortOrder: 36, updatedAt: MOCK_ROADMAP_LAST_TOUCHED },
   // Real members always carry all seven catalog items (auto-assigned), so the
   // demo does too - these three are still to do, which gives the pathway's
   // lanes something to schedule under Mock Member.
@@ -818,7 +818,7 @@ const MOCK_ROADMAP_ITEMS = [
 const MOCK_ROADMAP_SUBTASKS = {
   'Immersive Labs': new Set(['immersive-defsecops', 'immersive-fundamentals', 'immersive-humanconnection']),
   'AZ-900': new Set(['az900-1', 'az900-2', 'az900-3']),
-  'AI-901': new Set(['ai900-1', 'ai900-2', 'ai900-3', 'ai900-4', 'ai900-5']),
+  'Introduction to AI Security': new Set(CORE_FOUNDATION_SUBTASKS['Introduction to AI Security'].map((s) => s.key)),
   'CompTIA Security+': new Set(['secplus-1', 'secplus-2']),
 };
 
@@ -1843,7 +1843,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
   const roadmapUnlocks = useMemo(() => {
     // How many of the 7 standard Core Foundations certs are done, against
     // the 4-of-8 minimum every assigned roadmap uses.
-    const catalogTitles = new Set(CORE_FOUNDATIONS_CATALOG.map((c) => c.title));
+    const catalogTitles = CORE_FOUNDATION_TITLES;
     const coreFoundationsDone = roadmapItems.filter((i) => i.phase === 'Core Foundations' && i.category === 'Certifications' && catalogTitles.has(i.slotTitle) && i.completed).length;
     const coreFoundationsMet = coreFoundationsDone >= CORE_FOUNDATIONS_MIN_REQUIRED;
     // Specialization stays hidden until a higher bar than the plain
@@ -2048,7 +2048,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
       // Core Foundations item's last subtask (handleToggleSubtask below) -
       // that click already played its own tick sound, so this would
       // otherwise double up on the same click.
-      const catalogTitles = new Set(CORE_FOUNDATIONS_CATALOG.map((c) => c.title));
+      const catalogTitles = CORE_FOUNDATION_TITLES;
       const isCoreFoundationCert = (i) => i.phase === 'Core Foundations' && i.category === 'Certifications' && catalogTitles.has(i.slotTitle);
       const doneBefore = roadmapItems.filter(isCoreFoundationCert).filter((i) => i.completed).length;
       const doneAfter = nextItems.filter(isCoreFoundationCert).filter((i) => i.completed).length;
