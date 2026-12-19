@@ -6844,7 +6844,7 @@ Pick new people to present next Sunday`;
             )}
           </div>
 
-          <CyberNewsAdmin isMockSession={isMockSession} />
+          <CyberNewsAdmin isMockSession={isMockSession} myEmail={user?.email} />
         </div>
       );
 

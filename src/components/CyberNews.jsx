@@ -1,33 +1,65 @@
-import { useEffect, useState } from 'react';
-import { Newspaper } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { MessageCircle, Newspaper, SmilePlus } from 'lucide-react';
 import { fetchCyberNews, mockCyberNews, NEWS_REGIONS, timeAgo } from '../lib/cyberNewsData';
+import { applyReaction, fetchNewsEngagement, NEWS_EMOJI, setNewsReaction } from '../lib/newsDiscussionData';
+import NewsComments from './NewsComments';
 
 const REFRESH_MS = 10 * 60 * 1000;
 const FIRST = 6;
+const pill = {
+  display: 'inline-flex', alignItems: 'center', gap: '5px', minHeight: '30px', padding: '4px 10px', borderRadius: '999px',
+  border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.78rem', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer',
+};
 const isNew = (iso) => Date.now() - new Date(iso).getTime() < 24 * 3600000;
 
 /**
  * Cyber News on the member dashboard: headlines linking out to the
  * publisher, South Africa first. New stories are saved hourly
  * (124_cyber_news.sql); an open dashboard checks every ten minutes.
+ * Members can react with an emoji and comment on each story.
  */
-export default function CyberNews({ isMockSession = false }) {
+export default function CyberNews({ isMockSession = false, headshotFor, myEmail = '', myName = 'You' }) {
   const [news, setNews] = useState(() => (isMockSession ? mockCyberNews() : null));
   const [failed, setFailed] = useState(false);
   const [region, setRegion] = useState('SA');
   const [showAll, setShowAll] = useState(false);
+  const [reactions, setReactions] = useState({}); // storyId -> { emoji: { count, mine } }
+  const [commentCounts, setCommentCounts] = useState({});
+  const [openId, setOpenId] = useState(null);
+  const [pickerId, setPickerId] = useState(null);
 
   useEffect(() => {
     if (isMockSession) return undefined;
     let alive = true;
     const load = () => fetchCyberNews()
-      .then((data) => { if (alive) { setNews(data); setFailed(false); } })
+      .then((data) => {
+        if (!alive) return;
+        setNews(data);
+        setFailed(false);
+        // The headlines still work if the reactions can't be read.
+        fetchNewsEngagement(Object.values(data).flat().map((s) => s.id))
+          .then((e) => { if (alive) { setReactions(e.reactions); setCommentCounts(e.comments); } })
+          .catch(() => {});
+      })
       // A failed refresh keeps the headlines already on screen.
       .catch(() => { if (alive) setFailed(true); });
     load();
     const timer = setInterval(load, REFRESH_MS);
     return () => { alive = false; clearInterval(timer); };
   }, [isMockSession]);
+
+  const react = async (storyId, emoji) => {
+    const on = !reactions[storyId]?.[emoji]?.mine;
+    setPickerId(null);
+    setReactions((prev) => applyReaction(prev, storyId, emoji, on));
+    if (isMockSession) return;
+    try {
+      await setNewsReaction(storyId, emoji, on);
+    } catch {
+      setReactions((prev) => applyReaction(prev, storyId, emoji, !on));
+    }
+  };
+  const setCount = useCallback((storyId, count) => setCommentCounts((prev) => ({ ...prev, [storyId]: count })), []);
 
   const stories = news?.[region] || [];
   const shown = showAll ? stories : stories.slice(0, FIRST);
@@ -45,7 +77,7 @@ export default function CyberNews({ isMockSession = false }) {
             key={r.id}
             type="button"
             aria-pressed={region === r.id}
-            onClick={() => { setRegion(r.id); setShowAll(false); }}
+            onClick={() => { setRegion(r.id); setShowAll(false); setOpenId(null); setPickerId(null); }}
             style={{
               padding: '6px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer',
               border: `1px solid ${region === r.id ? 'var(--accent-cyan)' : 'var(--border-color)'}`,
@@ -76,6 +108,30 @@ export default function CyberNews({ isMockSession = false }) {
                 <span>{s.source} · {timeAgo(s.publishedAt)}</span>
                 {isNew(s.publishedAt) && <span className="badge badge-success" style={{ fontSize: '0.62rem' }}>New</span>}
               </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' }}>
+                {NEWS_EMOJI.filter(({ emoji }) => reactions[s.id]?.[emoji]?.count > 0).map(({ emoji, label }) => {
+                  const { count, mine } = reactions[s.id][emoji];
+                  return (
+                    <button key={emoji} type="button" aria-pressed={mine} aria-label={`${label}, ${count}`} onClick={() => react(s.id, emoji)} style={{ ...pill, borderColor: mine ? 'var(--accent-cyan)' : 'var(--border-color)', background: mine ? 'rgba(var(--accent-rgb), 0.12)' : 'transparent' }}>
+                      <span aria-hidden="true">{emoji}</span> {count}
+                    </button>
+                  );
+                })}
+                <button type="button" aria-label="Add a reaction" aria-expanded={pickerId === s.id} title="React" onClick={() => setPickerId((id) => (id === s.id ? null : s.id))} style={pill}>
+                  <SmilePlus size={15} />
+                </button>
+                <button type="button" aria-expanded={openId === s.id} onClick={() => setOpenId((id) => (id === s.id ? null : s.id))} style={pill}>
+                  <MessageCircle size={14} /> {commentCounts[s.id] ? `${commentCounts[s.id]} comment${commentCounts[s.id] === 1 ? '' : 's'}` : 'Comment'}
+                </button>
+              </div>
+              {pickerId === s.id && (
+                <div role="group" aria-label="Choose a reaction" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px' }}>
+                  {NEWS_EMOJI.map(({ emoji, label }) => (
+                    <button key={emoji} type="button" aria-label={label} title={label} aria-pressed={!!reactions[s.id]?.[emoji]?.mine} onClick={() => react(s.id, emoji)} style={{ ...pill, fontSize: '1.15rem', padding: '4px 9px' }}>{emoji}</button>
+                  ))}
+                </div>
+              )}
+              {openId === s.id && <NewsComments storyId={s.id} isMockSession={isMockSession} headshotFor={headshotFor} myEmail={myEmail} myName={myName} onCount={setCount} />}
             </li>
           ))}
         </ul>

@@ -12,8 +12,6 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { FEEDS, newStories, parseFeed, type Feed, type Story } from '../_shared/newsFeed.ts';
 
 const MAX_BYTES = 5_000_000;
-// Longer than newsFeed's MAX_AGE_DAYS, so a pruned story can't come back.
-const KEEP_DAYS = 30;
 
 async function readFeed(feed: Feed, now: Date): Promise<Story[]> {
   const res = await fetch(feed.url, {
@@ -46,7 +44,7 @@ Deno.serve(async (req) => {
     results.forEach((r, i) => {
       if (r.status === 'fulfilled') found.push(...r.value);
       else {
-        failed.push(FEEDS[i].name);
+        failed.push(`${FEEDS[i].name}: ${String(r.reason?.message || r.reason).slice(0, 80)}`);
         console.error(`fetch-cyber-news: ${FEEDS[i].name} failed`, r.reason?.message || r.reason);
       }
     });
@@ -64,7 +62,7 @@ Deno.serve(async (req) => {
       const { error } = await admin.from('cyber_news').upsert(fresh, { onConflict: 'url', ignoreDuplicates: true });
       if (error) throw new Error(error.message);
     }
-    const { error: pruneError } = await admin.from('cyber_news').delete().lt('published_at', new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString());
+    const { error: pruneError } = await admin.rpc('prune_cyber_news');
     if (pruneError) console.error('fetch-cyber-news: prune failed', pruneError.message);
 
     return json({ found: found.length, added: fresh.length, failed });

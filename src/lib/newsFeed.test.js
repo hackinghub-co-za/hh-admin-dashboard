@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { aboutSouthAfrica, clean, newStories, parseFeed, sameStory, tidyUrl } from '../../supabase/functions/_shared/newsFeed.ts';
 import { FEEDS } from '../../supabase/functions/_shared/newsFeed.ts';
 import { timeAgo } from './cyberNewsData';
+import { applyReaction, groupEngagement, NEWS_EMOJI } from './newsDiscussionData';
+import migration from '../../supabase/124_cyber_news.sql?raw';
 
 const now = new Date('2026-12-19T06:00:00Z');
 const feed = (name) => FEEDS.find((f) => f.name === name);
@@ -15,12 +17,12 @@ describe('parseFeed', () => {
 
   it('keeps cyber stories and drops other kinds of security', () => {
     const xml = item('One home security gadget South Africans must install to stop burglars', 'https://a/1') + item('Pick n Pay launches a new app', 'https://a/2') + item('Hackers steal personal data of parents', 'https://a/3');
-    expect(parseFeed(xml, feed('MyBroadband'), now).map((s) => s.url)).toEqual(['https://a/3']);
+    expect(parseFeed(xml, feed('TechCentral'), now).map((s) => s.url)).toEqual(['https://a/3']);
   });
 
-  it('credits the real publisher for Google News', () => {
-    const [s] = parseFeed(item('Transnet hit by cyberattack - ISS Africa', 'https://news.google.com/rss/articles/abc', undefined, '<source url="https://issafrica.org">ISS Africa</source>'), feed('Google News'), now);
-    expect(s).toMatchObject({ title: 'Transnet hit by cyberattack', source: 'ISS Africa' });
+  it('drops foreign stories from general South African outlets', () => {
+    const xml = item('Hacker targets Australian grocer', 'https://i/1') + item('CYBERSECURITY | Ransomware hits local hospital', 'https://i/2');
+    expect(parseFeed(xml, feed('TechSabado'), now)).toEqual([expect.objectContaining({ url: 'https://i/2', title: 'Ransomware hits local hospital' })]);
   });
 
   it('skips old, undated and unsafe items, and never dates a story in the future', () => {
@@ -35,11 +37,10 @@ describe('parseFeed', () => {
 });
 
 describe('aboutSouthAfrica', () => {
-  it('keeps local stories and drops foreign ones Google News sends along', () => {
-    expect(aboutSouthAfrica('PSG confirms client data accessed', 'Minute Mirror')).toBe(true);
-    expect(aboutSouthAfrica('Cybersecurity researcher warns of rising SIM-swap scams', 'Jacaranda FM')).toBe(true);
-    expect(aboutSouthAfrica('How did the cyberattack affect Suntory?', 'Vinetur')).toBe(false);
-    expect(aboutSouthAfrica('Cyberattack leaves Woolworths shelves in Australia empty', 'News24')).toBe(false);
+  it('drops a headline that only names somewhere else', () => {
+    expect(aboutSouthAfrica('Cybersecurity researcher warns of rising SIM-swap scams')).toBe(true);
+    expect(aboutSouthAfrica('PSG hit by the same gang as UK bank')).toBe(true);
+    expect(aboutSouthAfrica('Cyberattack leaves Woolworths shelves in Australia empty')).toBe(false);
   });
 });
 
@@ -65,5 +66,22 @@ describe('helpers', () => {
     expect(timeAgo('2026-12-19T05:48:00Z', now)).toBe('12 min ago');
     expect(timeAgo('2026-12-19T01:00:00Z', now)).toBe('5h ago');
     expect(timeAgo('2026-12-18T05:00:00Z', now)).toBe('Yesterday');
+  });
+});
+
+describe('reactions', () => {
+  it('counts a reaction once however often it is sent', () => {
+    const on = applyReaction({}, 7, '🔥', true);
+    expect(on[7]['🔥']).toEqual({ count: 1, mine: true });
+    expect(applyReaction(on, 7, '🔥', true)).toEqual(on);
+    expect(applyReaction(on, 7, '🔥', false)[7]['🔥']).toEqual({ count: 0, mine: false });
+  });
+  it('groups what the database returns by story', () => {
+    expect(groupEngagement({ reactions: [{ news_id: 1, emoji: '👍', count: 2, mine: true }], comments: [{ news_id: 1, count: 3 }] }))
+      .toEqual({ reactions: { 1: { '👍': { count: 2, mine: true } } }, comments: { 1: 3 } });
+  });
+  it('offers only emoji the database accepts', () => {
+    const allowed = migration.match(/emoji IN \(([^)]*)\)/)[1];
+    NEWS_EMOJI.forEach(({ emoji }) => expect(allowed).toContain(`'${emoji}'`));
   });
 });

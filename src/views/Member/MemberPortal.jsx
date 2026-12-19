@@ -6707,7 +6707,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
             </div>
             )}
 
-            <CyberNews isMockSession={isMockSession} />
+            <CyberNews isMockSession={isMockSession} headshotFor={headshotForEmail} myEmail={user?.email} myName={firstName} />
           </div>
 
           {dailyQuestionModalOpen && dailyQuestion && (

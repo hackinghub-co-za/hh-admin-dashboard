@@ -5,38 +5,42 @@
 
 export type Region = 'SA' | 'World' | 'Alert';
 export type Story = { title: string; url: string; source: string; region: Region; published_at: string };
-export type Feed = { name: string; url: string; region: Region; keep?: RegExp; aggregator?: boolean };
+export type Feed = { name: string; url: string; region: Region; keep?: RegExp; local?: boolean };
 
 const CYBER = /\b(cyber\w*|hack(s|ed|er|ers|ing)?|data (breach|leak)\w*|breach(es|ed)?|ransomware|malware|spyware|phish\w*|smish\w*|vulnerabilit\w+|zero[- ]day|infosec|information (security|regulator)|popia|botnet|ddos|deepfakes?|identity theft|banking trojan|sim[- ]swap\w*|stolen data|(it|data|cloud|network|software) security|(online|crypto|banking|whatsapp) (scams?|fraud))\b/i;
 // "Security" of the wrong kind, and adverts.
 const NOT_NEWS = /\b(burglar\w*|home security|security guards?|cctv|armed response|webinar|sponsored|black friday|gift guide|% off)\b/i;
 const ALERT = /known exploited|emergency directive|urges?\b|warns?\b|\balert\b|joint (advisory|guidance)/i;
 
-// Google News matches "South Africa" anywhere in an article, so plenty of
-// foreign stories come back. One stays if the headline is plainly about
-// South Africa, or a South African outlet ran it and it names nowhere else.
+// General South African outlets (`local`) also carry foreign stories. One
+// stays if its headline names something South African, or names nowhere else.
 const SA_PLACES = /\b(south africa\w*|mzansi|johannesburg|joburg|cape town|durban|pretoria|gauteng|kwazulu|transnet|eskom|pick n pay|popia)\b/i;
 // Case matters here: "SA" is a country and "MTN" a network, "sa" is neither.
 const SA_NAMES = /\b(SA|Capitec|Absa|ABSA|Nedbank|Standard Bank|Shoprite|Checkers|Takealot|Vodacom|Telkom|Curro|Sasol|Prasa|PRASA|SARS|SASSA|FNB|MTN|PSG)\b/;
-const SA_OUTLET = /news24|iol|\benca\b|ewn|eyewitness|daily maverick|moneyweb|businesstech|business ?day|businesslive|daily investor|the south african|the citizen|timeslive|sunday times|sowetan|mail & guardian|engineering news|jacaranda|cape town etc|sabc|iss africa|moonstone|bizcommunity|htxt|hypertext|gadget\.co\.za|\.co\.za$/i;
 const ELSEWHERE = /\b(australia\w*|uk|britain|british|us|america\w*|trump|russia\w*|china|chinese|india\w*|nigeria\w*|kenya\w*|korea\w*|polish|poland|europe\w*|israel\w*|iran\w*|ukrain\w*)\b/i;
 
-export function aboutSouthAfrica(title: string, source: string): boolean {
+export function aboutSouthAfrica(title: string): boolean {
   if (SA_PLACES.test(title) || SA_NAMES.test(title)) return true;
-  return SA_OUTLET.test(source) && !ELSEWHERE.test(title);
+  return !ELSEWHERE.test(title);
 }
 
 export const FEEDS: Feed[] = [
-  { name: 'MyBroadband', url: 'https://mybroadband.co.za/news/category/security/feed', region: 'SA', keep: CYBER },
+  // Left out because they refuse automated requests: MyBroadband,
+  // BusinessTech, Daily Investor and Google News (checked 2026-12-19).
+  // Tech and security outlets first: when two tell the same story, the
+  // earlier one here is the one shown.
   { name: 'TechCentral', url: 'https://techcentral.co.za/feed/', region: 'SA', keep: CYBER },
   { name: 'ITWeb', url: 'https://www.itweb.co.za/rss', region: 'SA', keep: CYBER },
-  {
-    name: 'Google News',
-    url: 'https://news.google.com/rss/search?q=(cyberattack+OR+cybersecurity+OR+%22data+breach%22+OR+ransomware)+%22South+Africa%22+when:7d&hl=en-ZA&gl=ZA&ceid=ZA:en',
-    region: 'SA',
-    keep: CYBER,
-    aggregator: true,
-  },
+  { name: 'IT-Online', url: 'https://it-online.co.za/category/security/feed/', region: 'SA', keep: CYBER },
+  { name: 'TechSabado', url: 'https://techsabado.com/feed/', region: 'SA', keep: CYBER, local: true },
+  { name: 'Gadget', url: 'https://gadget.co.za/feed/', region: 'SA', keep: CYBER, local: true },
+  { name: 'IOL', url: 'https://iol.co.za/rss/iol/technology/', region: 'SA', keep: CYBER, local: true },
+  { name: 'eNCA', url: 'https://www.enca.com/rss.xml', region: 'SA', keep: CYBER, local: true },
+  { name: 'The South African', url: 'https://www.thesouthafrican.com/feed/', region: 'SA', keep: CYBER, local: true },
+  { name: 'Daily Maverick', url: 'https://www.dailymaverick.co.za/dmrss/', region: 'SA', keep: CYBER, local: true },
+  { name: 'The Citizen', url: 'https://www.citizen.co.za/feed/', region: 'SA', keep: CYBER, local: true },
+  { name: 'Moneyweb', url: 'https://www.moneyweb.co.za/feed/', region: 'SA', keep: CYBER, local: true },
+  { name: 'Moonstone', url: 'https://www.moonstone.co.za/feed/', region: 'SA', keep: CYBER, local: true },
   { name: 'BleepingComputer', url: 'https://www.bleepingcomputer.com/feed/', region: 'World' },
   { name: 'The Hacker News', url: 'https://feeds.feedburner.com/TheHackersNews', region: 'World' },
   { name: 'SecurityWeek', url: 'https://www.securityweek.com/feed/', region: 'World' },
@@ -84,13 +88,9 @@ export function parseFeed(xml: string, feed: Feed, now: Date): Story[] {
   const stories: Story[] = [];
   for (const [item] of xml.matchAll(/<item\b[\s\S]*?<\/item>/gi)) {
     let title = clean(tag(item, 'title'));
-    let source = feed.name;
-    if (feed.aggregator) {
-      // Google News titles end in " - Publisher".
-      source = clean(tag(item, 'source')) || source;
-      if (title.endsWith(` - ${source}`)) title = title.slice(0, -(source.length + 3)).trim();
-      if (!aboutSouthAfrica(title, source)) continue;
-    }
+    // TechSabado puts its section name in front of the headline.
+    title = title.replace(/^CYBERSECURITY \| /i, '');
+    if (feed.local && !aboutSouthAfrica(title)) continue;
     const url = tidyUrl(clean(tag(item, 'link')));
     const when = new Date(clean(tag(item, 'pubDate')));
     if (!title || !url || Number.isNaN(when.getTime())) continue;
@@ -99,7 +99,7 @@ export function parseFeed(xml: string, feed: Feed, now: Date): Story[] {
     stories.push({
       title: title.slice(0, 300),
       url,
-      source: source.slice(0, 80),
+      source: feed.name,
       region: feed.region,
       // A feed with a wrong clock must not pin its story to the top.
       published_at: new Date(Math.min(when.getTime(), now.getTime())).toISOString(),
@@ -121,8 +121,8 @@ export function sameStory(a: string, b: string): boolean {
 }
 
 /**
- * Stories not already saved, one per event. Earlier entries win, so put the
- * outlets' own feeds before Google News. Alerts are told apart by link only:
+ * Stories not already saved, one per event. The first outlet to tell a
+ * story keeps it. Alerts are told apart by link only:
  * CISA gives different ones nearly the same title.
  */
 export function newStories(found: Story[], saved: { title: string; url: string }[]): Story[] {

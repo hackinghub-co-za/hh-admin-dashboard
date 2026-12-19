@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Send, Trash2 } from 'lucide-react';
 import { MAX_COMMENT_LENGTH } from '../lib/winCommentsData';
 
-// The comment thread under a win in NewWinsModal. The parent owns the
+// The comment thread under a win in NewWinsModal, and under a story in Cyber
+// News (NewsComments). The parent owns the
 // comments and the add/delete calls; this shows them, newest at the bottom,
 // with a box to add one. onTypingChange tells the modal to hold its
 // auto-advance while someone is writing.
@@ -16,7 +17,7 @@ function timeLabel(iso) {
   return days === 1 ? 'yesterday' : `${days}d ago`;
 }
 
-export default function WinComments({ comments, headshotFor, onAdd, onDelete, onTypingChange }) {
+export default function WinComments({ comments, headshotFor, onAdd, onDelete, onTypingChange, placeholder = 'Say congrats…' }) {
   const [draft, setDraft] = useState('');
   const [focused, setFocused] = useState(false);
   const [sending, setSending] = useState(false);
@@ -70,12 +71,12 @@ export default function WinComments({ comments, headshotFor, onAdd, onDelete, on
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
                     <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.authorName}</span>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', flexShrink: 0 }}>{timeLabel(c.createdAt)}</span>
-                    {c.isMine && (
+                    {(c.isMine || c.canDelete) && (
                       <button
                         type="button"
                         onClick={() => onDelete(c.id)}
-                        aria-label="Delete your comment"
-                        title="Delete your comment"
+                        aria-label={c.isMine ? 'Delete your comment' : `Delete ${c.authorName}'s comment`}
+                        title={c.isMine ? 'Delete your comment' : 'Delete this comment'}
                         style={{ marginLeft: 'auto', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
                       >
                         <Trash2 size={13} />
@@ -98,7 +99,7 @@ export default function WinComments({ comments, headshotFor, onAdd, onDelete, on
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onKeyDown={(e) => e.stopPropagation()}
-          placeholder="Say congrats…"
+          placeholder={placeholder}
           aria-label="Write a comment"
           maxLength={MAX_COMMENT_LENGTH}
           className="form-input"
