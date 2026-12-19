@@ -63,6 +63,8 @@ export const LAB_STUDY_HOURS = {
   'PortSwigger LLM Attack Labs': 8,
   'KodeKloud 100 Days of Cloud': 50, // 100 short daily tasks
   'THM Active Directory Basics': 6,
+  'LLM Security Fundamentals': 3, // about 2h15 of lessons plus the assessment
+  'MCP Security Fundamentals': 3, // about 2h10 of lessons plus the quiz
   'THM AI Security': 12,
   'OWASP Top 10 for LLM Applications': 10,
   'TryHackMe Network Fundamentals': 6,

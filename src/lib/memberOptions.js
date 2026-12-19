@@ -248,6 +248,8 @@ export const ROADMAP_ITEM_LINKS = {
   'AI-103': 'https://learn.microsoft.com/en-us/credentials/certifications/azure-ai-apps-and-agents-developer-associate/',
   'CompTIA SecAI+': 'https://www.comptia.org/en/certifications/secai/',
   'OWASP Top 10 for LLM Applications': 'https://genai.owasp.org/initiatives/top-10-for-llm-and-genai/',
+  'LLM Security Fundamentals': 'https://aisec.university/courses/llm-security-fundamentals',
+  'MCP Security Fundamentals': 'https://aisec.university/courses/mcp-security-fundamentals',
   'THM AI Security': 'https://tryhackme.com/paths',
   'Lakera Gandalf': 'https://gandalf.lakera.ai/',
   'PortSwigger LLM Attack Labs': 'https://portswigger.net/web-security/llm-attacks',
@@ -374,6 +376,8 @@ export const ROADMAP_ITEM_DESCRIPTIONS = {
   'AI-103': 'Building AI Apps & Agents on Azure',
   'CompTIA SecAI+': 'Security Fundamentals for AI Systems',
   'OWASP Top 10 for LLM Applications': 'The Standard Reference for LLM Vulnerabilities',
+  'LLM Security Fundamentals': 'Free Course on Securing Language Models',
+  'MCP Security Fundamentals': 'Free Course on Securing AI Agent Connections',
   'THM AI Security': 'Hands-On AI Attack & Defense Labs',
   'Lakera Gandalf': 'Free Prompt-Injection Game',
   'PortSwigger LLM Attack Labs': 'Free Hands-On LLM Attack Labs',
@@ -606,6 +610,14 @@ export const ROADMAP_ITEM_INFO = {
   'OWASP Top 10 for LLM Applications': {
     teaches: "The ten most critical, most common vulnerability classes specific to large language model applications - prompt injection, insecure output handling, training data poisoning, and more - maintained by the same OWASP project behind the original web Top 10.",
     journey: "This is a free reference guide, not a paid cert - but it's the one document almost every real AI Security job posting and interview will assume you've read. It's the fastest way to sound credible on this specific, fast-moving topic.",
+  },
+  'LLM Security Fundamentals': {
+    teaches: "How applications built on large language models are attacked and secured - the OWASP LLM Top 10 explained one risk at a time, an 8-step security pipeline, and the frameworks behind it (MITRE ATLAS, the EU AI Act, ISO 42001). Free from AI Security University, just over two hours.",
+    journey: "It turns the OWASP Top 10 for LLMs from a document you've read into risks you can explain out loud, which is what an interviewer will ask you to do. It ends with a certificate you can add to LinkedIn.",
+  },
+  'MCP Security Fundamentals': {
+    teaches: "What the Model Context Protocol is - the way AI agents connect to tools, files and company data - and how those connections get abused, through the OWASP MCP Top 10 and best practices. Free from AI Security University, just over two hours.",
+    journey: "Companies are connecting AI agents to their real systems right now, and few security people understand the risk yet. Being able to talk about it clearly sets you apart early. It ends with a certificate you can add to LinkedIn.",
   },
   'THM AI Security': {
     teaches: "Practical, hands-on labs covering real AI security scenarios - attacking and defending LLM applications - through TryHackMe's guided rooms.",
@@ -926,6 +938,8 @@ export const SPECIALIZATION_CATALOGS = {
       { title: 'AI-103', defaultDetail: '' },
       { title: 'CompTIA SecAI+', defaultDetail: '' },
       { title: 'OWASP Top 10 for LLM Applications', defaultDetail: '' },
+      { title: 'LLM Security Fundamentals', defaultDetail: 'Free' },
+      { title: 'MCP Security Fundamentals', defaultDetail: 'Free' },
       { title: 'THM AI Security', defaultDetail: '' },
       { title: 'Lakera Gandalf', defaultDetail: 'Free' },
       { title: 'PortSwigger LLM Attack Labs', defaultDetail: 'Free' },
@@ -1154,7 +1168,7 @@ export const CERT_CATALOG_BY_VENDOR = [
   },
   {
     vendor: 'AI Security University',
-    certs: ['Introduction to AI Security'],
+    certs: ['Introduction to AI Security', 'LLM Security Fundamentals', 'MCP Security Fundamentals'],
   },
   {
     vendor: 'GitHub',
@@ -1902,6 +1916,24 @@ export const CERT_DETAILS_BY_NAME = {
     description: 'How Active Directory actually works under the hood - domains, users, groups, and group policy - through a real, hands-on TryHackMe lab environment.',
     domains: ['AD Structure & Objects', 'Group Policy', 'Authentication in AD (Kerberos/NTLM)', 'Common AD Attack Surfaces'],
     prerequisites: 'Basic networking fundamentals recommended.',
+  },
+  'LLM Security Fundamentals': {
+    title: 'LLM Security Fundamentals (AI Security University)',
+    price: 'Free',
+    format: 'Online, Self-Paced (About 2 Hours 15 Minutes) + Final Assessment',
+    difficulty: 'Foundational-Intermediate AI Security',
+    description: 'How applications built on large language models are attacked and secured, through the OWASP LLM Top 10, an 8-step security pipeline and the main governance frameworks. Passing the assessment earns a certificate.',
+    domains: ['8-Step Security Pipeline', 'OWASP LLM Top 10', 'MITRE ATLAS', 'EU AI Act & ISO 42001'],
+    prerequisites: 'Introduction to AI Security recommended.',
+  },
+  'MCP Security Fundamentals': {
+    title: 'MCP Security Fundamentals (AI Security University)',
+    price: 'Free',
+    format: 'Online, Self-Paced (About 2 Hours 10 Minutes) + Final Quiz',
+    difficulty: 'Foundational-Intermediate AI Security',
+    description: 'What the Model Context Protocol is, how AI agents use it to reach tools and data, and how those connections are attacked and secured. Passing the quiz earns a certificate.',
+    domains: ['Introduction to MCP', 'OWASP MCP Top 10', 'MCP Best Practices'],
+    prerequisites: 'Introduction to AI Security recommended.',
   },
   'THM AI Security': {
     price: 'Included with TryHackMe Premium (~$14 USD/month)',

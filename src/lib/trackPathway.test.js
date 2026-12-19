@@ -66,10 +66,11 @@ describe('track plans honour progress and rearranging', () => {
     s['AI-103'] = { completed: true, fraction: 1 };
     s['CompTIA SecAI+'] = { completed: true, fraction: 1 };
     s['THM AI Security'] = { completed: true, fraction: 1 };
+    s['LLM Security Fundamentals'] = { completed: true, fraction: 1 };
     const plan = buildPathway(s, prefs(), 5, c);
-    expect(plan.doneCount).toBe(4);
+    expect(plan.doneCount).toBe(5);
     expect(plan.certs).toEqual([]);
-    expect(plan.milestones[0]).toMatchObject({ at: 4, reached: true, week: null });
+    expect(plan.milestones[0]).toMatchObject({ at: 5, reached: true, week: null });
     expect(plan.milestones[1].week).toBe(plan.lastWeek);
   });
   it('runs certificates back to back by default and lets one be moved', () => {
