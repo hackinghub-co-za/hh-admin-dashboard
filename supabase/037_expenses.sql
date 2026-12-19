@@ -213,3 +213,64 @@ ALTER TABLE public.bank_balances DROP CONSTRAINT IF EXISTS bank_balances_account
 ALTER TABLE public.bank_balances ADD CONSTRAINT bank_balances_account_check CHECK (account IN ('Current', 'Savings'));
 ALTER TABLE public.bank_balances DROP CONSTRAINT IF EXISTS bank_balances_pkey;
 ALTER TABLE public.bank_balances ADD CONSTRAINT bank_balances_pkey PRIMARY KEY (account, as_of);
+
+-- ---------------------------------------------------------------------------
+-- Recurring expenses (2026-12-19): costs that are the same every month, such
+-- as a fixed salary, logged in expenses on their day without anyone typing
+-- them. Checked daily, so a missed run catches up the next morning. Skipped
+-- if the same cost (description and amount) is already in that month, so
+-- logging it by hand first never doubles it. Admin only; the amounts are
+-- kept in the table, not in this file.
+CREATE TABLE IF NOT EXISTS public.recurring_expenses (
+  id BIGSERIAL PRIMARY KEY,
+  category TEXT NOT NULL,
+  description TEXT NOT NULL UNIQUE,
+  amount NUMERIC NOT NULL CHECK (amount > 0),
+  purpose TEXT,
+  day_of_month INTEGER NOT NULL CHECK (day_of_month BETWEEN 1 AND 28),
+  starts_on DATE NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT true,
+  last_logged_month DATE
+);
+ALTER TABLE public.recurring_expenses ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "admins manage recurring expenses" ON public.recurring_expenses;
+CREATE POLICY "admins manage recurring expenses"
+  ON public.recurring_expenses FOR ALL TO authenticated
+  USING (public.is_admin(auth.uid()))
+  WITH CHECK (public.is_admin(auth.uid()));
+
+CREATE OR REPLACE FUNCTION public.log_recurring_expenses(p_today DATE DEFAULT (now() AT TIME ZONE 'Africa/Johannesburg')::date)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+DECLARE
+  v_month DATE := date_trunc('month', p_today)::date;
+  v_due DATE;
+  v_logged INTEGER := 0;
+  r public.recurring_expenses%ROWTYPE;
+BEGIN
+  FOR r IN SELECT * FROM public.recurring_expenses WHERE active FOR UPDATE LOOP
+    v_due := v_month + (r.day_of_month - 1);
+    CONTINUE WHEN p_today < v_due OR v_due < r.starts_on OR r.last_logged_month = v_month;
+    IF NOT EXISTS (SELECT 1 FROM public.expenses e
+                   WHERE lower(btrim(e.description)) = lower(btrim(r.description)) AND e.amount = r.amount
+                     AND date_trunc('month', e.expense_date)::date = v_month) THEN
+      INSERT INTO public.expenses (category, description, amount, expense_date, purpose, is_one_off, created_by)
+      VALUES (r.category, r.description, r.amount, v_due, r.purpose, false, 'recurring');
+      v_logged := v_logged + 1;
+    END IF;
+    UPDATE public.recurring_expenses SET last_logged_month = v_month WHERE id = r.id;
+  END LOOP;
+  RETURN v_logged;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.log_recurring_expenses(DATE) FROM PUBLIC, anon, authenticated;
+
+-- 02:30 UTC (04:30 SAST), before the 06:00 daily report.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'log-recurring-expenses-daily') THEN
+    PERFORM cron.unschedule('log-recurring-expenses-daily');
+  END IF;
+  PERFORM cron.schedule('log-recurring-expenses-daily', '30 2 * * *', 'SELECT public.log_recurring_expenses();');
+END $$;
