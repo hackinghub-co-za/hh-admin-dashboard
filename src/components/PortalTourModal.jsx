@@ -10,7 +10,7 @@ const SLIDES = [
   {
     icon: LayoutDashboard,
     title: 'Dashboard',
-    body: "Your home base — upcoming events, community wins, your next 1-on-1, and a quick read on where you're at overall.",
+    body: "Your home base — upcoming events, community wins, the latest cyber news, and a quick read on where you're at overall.",
   },
   {
     icon: Map,

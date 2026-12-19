@@ -74,7 +74,7 @@ import { fetchMyJourneyOverrides, setJourneyOverride, clearJourneyOverride } fro
 import { amIFocusFive, fetchMyTodaysFocusFiveUpdate, submitFocusFiveDailyUpdate, sendFocusFiveUpdateEmail } from '../../lib/focusFiveData';
 import { fetchMyInterviewsHad } from '../../lib/interviewsHadData';
 import { fetchCommunityBroadcasts, fetchCommunityWins } from '../../lib/communityContentData';
-import { fetchSuggestedContent } from '../../lib/suggestedContentData';
+import CyberNews from '../../components/CyberNews';
 import { fetchMyLastPayment, fetchMyPaymentHistory, fetchMyBillingSummary } from '../../lib/billingData';
 import { MERCH_CATALOG, createMyMerchOrder, fetchMyMerchOrders } from '../../lib/merchStoreData';
 import { fetchTodaysDailyQuestion, submitDailyQuestionAnswer } from '../../lib/dailyQuestionData';
@@ -87,11 +87,10 @@ import { ONBOARDING_STEPS, STAFF_ONBOARDING_STEPS, WHATSAPP_COMMUNITY_URL, LESED
 import IntroBuilderModal from '../../components/IntroBuilderModal';
 import { firstNameOf, suggestFocusAreas } from '../../lib/introMessage';
 import { fetchMyRoomLogs } from '../../lib/roomLogData';
-import { LOCATIONS, QUALIFICATION_LEVELS, QUALIFICATION_STATUSES, QUALIFICATION_STUDY_YEARS, SPECIALTIES, ROADMAP_TRACKS, EMPLOYMENT_STATUSES, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, CORE_FOUNDATION_SUBTASKS, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_UNLOCK_PERCENT, ROADMAP_STALE_AFTER_DAYS, TEAM_MEMBERS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, AGES, GENDERS, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, CERT_CATALOG_BY_VENDOR, WHY_REASONS } from '../../lib/memberOptions';
+import { LOCATIONS, QUALIFICATION_LEVELS, QUALIFICATION_STATUSES, QUALIFICATION_STUDY_YEARS, SPECIALTIES, ROADMAP_TRACKS, EMPLOYMENT_STATUSES, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATIONS_MIN_REQUIRED, CORE_FOUNDATION_SUBTASKS, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_UNLOCK_PERCENT, ROADMAP_STALE_AFTER_DAYS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, AGES, GENDERS, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, CERT_CATALOG_BY_VENDOR, WHY_REASONS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import { isSafeUrl } from '../../lib/safeUrl';
 import { friendlyMemberErrorMessage } from '../../lib/errorMessages';
-import { fetchCalendarEvents, findNextMeetingWithOrganizer } from '../../lib/googleCalendar';
 import {
   Calendar,
   CalendarDays,
@@ -125,10 +124,6 @@ import {
   Map,
   MessageSquare,
   NotebookPen,
-  Newspaper,
-  Music2,
-  Laugh,
-  Image,
   Landmark,
   IdCard,
   Library,
@@ -884,16 +879,6 @@ const MOCK_COMMUNITY_WINS = [
   { id: 2, member: 'Kiolin', achievement: 'landed a Software Developer internship', achievedDate: '2026-08-15', linkedinUrl: 'https://www.linkedin.com/in/kiolinharisanker/' },
 ];
 
-// Suggested Content is real Supabase data now (045_suggested_content.sql) -
-// this is only the Mock Member fallback. No link fabricated for the demo
-// items - an empty link just renders without the "Open" button rather
-// than pointing anywhere real.
-const MOCK_SUGGESTED_CONTENT = [
-  { id: 1, contentType: 'Video', title: 'How a real OSCP exam attempt actually goes', url: '' },
-  { id: 2, contentType: 'Article', title: 'What hiring managers actually look for on a junior SOC CV', url: '' },
-  { id: 3, contentType: 'Meme', title: 'The five stages of a failed pentest report deadline', url: '' },
-];
-
 const MOCK_DAILY_QUESTION = {
   questionId: 9001,
   domain: 'SOC',
@@ -974,23 +959,8 @@ const MOCK_HUB_SCORE_CLAIMS = [
   { id: 2, tier: 'Regular', status: 'Pending', note: '', claimedAt: '2026-09-28T09:00:00Z', reviewedAt: null },
 ];
 
-const CONTENT_TYPE_ICONS = {
-  Video: Video,
-  Article: Newspaper,
-  TikTok: Music2,
-  Meme: Laugh,
-  Screenshot: Image,
-  Other: Link,
-};
-
 const SIYA_EMAIL = 'siya@hackinghub.co.za';
-// The "Next 1on1 Session" widget below used to check only SIYA_EMAIL,
-// making a real session booked with any other real mentor invisible to it.
-// Reusing TEAM_MEMBERS (the same real mentor roster the grouped directory
-// uses) instead of a second hardcoded list here.
-const MENTOR_EMAILS = TEAM_MEMBERS.map((t) => t.email);
-
-export default function MemberPortal({ activeTab, setActiveTab, user, providerToken, isMockSession, autoOpenProfileEdit, gettingStartedGateActive, gettingStartedDaysRemaining, roadmapExcluded, onGettingStartedComplete }) {
+export default function MemberPortal({ activeTab, setActiveTab, user, isMockSession, autoOpenProfileEdit, gettingStartedGateActive, gettingStartedDaysRemaining, roadmapExcluded, onGettingStartedComplete }) {
   const [selectedCert, setSelectedCert] = useState(null);
   const firstName = (user?.user_metadata?.full_name || user?.email || 'there').trim().split(' ')[0];
 
@@ -1012,17 +982,6 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
     }, 5000);
     return () => clearInterval(interval);
   }, [communityBroadcasts.length]);
-  // Suggested Content - real Supabase data for a real session, local-only
-  // demo state under Mock Member. Replaces the old "Billing Info" card,
-  // which was a blurred "Under Construction" stub.
-  const [suggestedContent, setSuggestedContent] = useState(isMockSession ? MOCK_SUGGESTED_CONTENT : []);
-  useEffect(() => {
-    if (isMockSession) return;
-    let cancelled = false;
-    fetchSuggestedContent().then((data) => !cancelled && setSuggestedContent(data)).catch(() => {});
-    return () => { cancelled = true; };
-  }, [isMockSession]);
-
   // My billing summary (My Subscription & Upgrades) - real Supabase data via
   // a narrow SECURITY DEFINER function (supabase/046_member_billing_summary.sql),
   // local-only demo state under Mock Member. null (after loading finishes)
@@ -1087,34 +1046,6 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
   // Tracks which mentor photos have failed to load (e.g. not uploaded to
   // public/mentors/ yet) so those cards fall back to a plain avatar icon.
   const [mentorPhotoErrors, setMentorPhotoErrors] = useState({});
-
-  // Next 1on1 Session (Dashboard widget) - the member's own next calendar
-  // event organized by siya@hackinghub.co.za, read from the member's own
-  // Google Calendar (they show up there too, as an invited attendee, once
-  // siya books/creates the session). Mock Member has no real Google session
-  // to read a calendar from, so it stays empty there - the widget already
-  // degrades to "Book a 1on1 Meeting" in that case, same as a real member
-  // with nothing booked in the next 30 days. providerToken can be missing
-  // even for a real session (Supabase only returns it right after the OAuth
-  // redirect, not on session restore/refresh) - checked directly at render
-  // time rather than folded into the loading flag, same pattern already
-  // used for the admin's own Google Calendar sync in AdminDashboard.jsx.
-  const [nextOneOnOne, setNextOneOnOne] = useState(null);
-  const [loadingOneOnOne, setLoadingOneOnOne] = useState(!isMockSession);
-  const [oneOnOneError, setOneOnOneError] = useState(null);
-
-  useEffect(() => {
-    if (isMockSession || !providerToken) return;
-    let cancelled = false;
-    fetchCalendarEvents(providerToken, { maxResults: 50 })
-      .then((events) => {
-        if (cancelled) return;
-        setNextOneOnOne(findNextMeetingWithOrganizer(events, MENTOR_EMAILS, 30));
-      })
-      .catch((err) => !cancelled && setOneOnOneError(friendlyMemberErrorMessage(err)))
-      .finally(() => !cancelled && setLoadingOneOnOne(false));
-    return () => { cancelled = true; };
-  }, [isMockSession, providerToken]);
 
   // Onboarding checklist - real Supabase data for a real session, local demo
   // progress under Mock Member (a couple of steps pre-checked, the rest open)
@@ -6776,101 +6707,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, providerTo
             </div>
             )}
 
-            {/* Side Widgets (1on1 + Payment) */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              {/* Next 1on1 Card */}
-              <div className="glass-card">
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' }}>
-                  <Clock size={20} color="var(--accent-cyan)" />
-                  <h4 style={{ fontSize: '1rem', fontWeight: 600 }}>Next 1on1 Session</h4>
-                </div>
-
-                {!isMockSession && !providerToken ? (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-                    Sign in with Google again to sync this from your calendar.
-                  </p>
-                ) : !isMockSession && loadingOneOnOne ? (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '16px' }}>Checking your calendar...</p>
-                ) : oneOnOneError ? (
-                  <p style={{ fontSize: '0.8rem', color: 'var(--danger)', marginBottom: '16px' }}>Couldn't read your calendar: {oneOnOneError}</p>
-                ) : nextOneOnOne ? (
-                  <>
-                    <div style={{ padding: '16px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>{nextOneOnOne.title}</div>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>Mentor: Siya</div>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--accent-cyan)', fontWeight: 600 }}>{nextOneOnOne.startFormatted}</div>
-                    </div>
-                    {nextOneOnOne.meetLink ? (
-                      <a
-                        href={nextOneOnOne.meetLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-primary"
-                        style={{ width: '100%', justifyContent: 'center' }}
-                      >
-                        <Video size={16} /> Join Google Meet
-                      </a>
-                    ) : (
-                      <a
-                        href={nextOneOnOne.htmlLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-secondary"
-                        style={{ width: '100%', justifyContent: 'center' }}
-                      >
-                        <Calendar size={16} /> View on Google Calendar
-                      </a>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-                      Nothing booked with a mentor in the next 30 days.
-                    </p>
-                    <button
-                      className="btn btn-primary"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      onClick={() => setActiveTab?.('meetings')}
-                    >
-                      <Calendar size={16} /> Book a 1on1 Meeting
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {/* Suggested Content Card */}
-              <div className="glass-card">
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px' }}>
-                  <Sparkles size={20} color="var(--accent-purple)" />
-                  <h4 style={{ fontSize: '1rem', fontWeight: 600 }}>Suggested Content</h4>
-                </div>
-                {suggestedContent.length === 0 ? (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Nothing suggested yet - check back soon.</p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {suggestedContent.slice(0, 4).map((item) => {
-                      const TypeIcon = CONTENT_TYPE_ICONS[item.contentType] || Link;
-                      return (
-                        <div key={item.id} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', paddingBottom: '12px', borderBottom: '1px solid var(--border-color)' }}>
-                          <TypeIcon size={16} color="var(--accent-cyan)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '2px' }}>{item.contentType}</div>
-                            {isSafeUrl(item.url) ? (
-                              <a href={item.url} target="_blank" rel="noreferrer" style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600, textDecoration: 'none' }}>
-                                {item.title}
-                              </a>
-                            ) : (
-                              <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600 }}>{item.title}</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-            </div>
+            <CyberNews isMockSession={isMockSession} />
           </div>
 
           {dailyQuestionModalOpen && dailyQuestion && (
