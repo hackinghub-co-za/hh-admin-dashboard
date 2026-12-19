@@ -49,6 +49,41 @@ ALTER TABLE public.expenses ADD CONSTRAINT expenses_category_check
 -- the first word of the description (src/lib/financeForecast.js).
 ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS is_one_off BOOLEAN NOT NULL DEFAULT false;
 
+-- What each cost is for (2026-12-19), used by the Money section on Insights
+-- (123_money_insights.sql). Category says what was bought; purpose says why:
+--   Delivery    - serving members: events, certs, training, merch
+--   CAC         - customer acquisition cost: marketing, editing, referrals
+--   Overheads   - running the business: software, hosting, admin staff, bank
+--   Founder pay - the founder's own pay, kept apart so margin is comparable
+--   Personal    - not a business cost (shown inside overheads on Insights)
+-- The Finances form always sends one; the trigger fills it in from the
+-- category for anything inserted without it.
+ALTER TABLE public.expenses ADD COLUMN IF NOT EXISTS purpose TEXT;
+
+CREATE OR REPLACE FUNCTION public._expense_default_purpose(p_category TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN p_category = 'Marketing' THEN 'CAC'
+    WHEN p_category IN ('Events', 'Training & Certifications') THEN 'Delivery'
+    ELSE 'Overheads' END;
+$$;
+
+CREATE OR REPLACE FUNCTION public._expense_fill_purpose()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  NEW.purpose := COALESCE(NEW.purpose, public._expense_default_purpose(NEW.category));
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS expenses_fill_purpose ON public.expenses;
+CREATE TRIGGER expenses_fill_purpose BEFORE INSERT OR UPDATE ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION public._expense_fill_purpose();
+
+UPDATE public.expenses SET purpose = public._expense_default_purpose(category) WHERE purpose IS NULL;
+ALTER TABLE public.expenses DROP CONSTRAINT IF EXISTS expenses_purpose_check;
+ALTER TABLE public.expenses ADD CONSTRAINT expenses_purpose_check
+  CHECK (purpose IN ('Delivery', 'CAC', 'Overheads', 'Founder pay', 'Personal'));
+
 -- ---------------------------------------------------------------------------
 -- Other income (2026-11-20): money in that isn't a member payment, such as a
 -- referral fee or a sponsorship. Kept apart from eft_payments on purpose:

@@ -55,6 +55,8 @@ import { fetchOtherIncome, addOtherIncome, deleteOtherIncome, OTHER_INCOME_CATEG
 import { fetchMonthlyIncome, INCOME_SOURCES, monthKey } from '../../lib/incomeData';
 import { fetchUpcomingEftPayments } from '../../lib/eftPlansData';
 import { forecastExpenses } from '../../lib/financeForecast';
+import { EXPENSE_PURPOSES, PURPOSE_HINTS, suggestPurpose } from '../../lib/moneyInsights';
+import MoneyInsights from '../../components/MoneyInsights';
 
 // Current month in South African time, as "YYYY-MM". Module scope so the
 // clock read stays out of the component's render body.
@@ -1332,35 +1334,36 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   };
 
   const EXPENSE_CATEGORIES = ['Tools & Software', 'Staff', 'Marketing', 'Hosting / Infrastructure', 'Events', 'Training & Certifications', 'Other'];
-  const [newExpense, setNewExpense] = useState({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false });
+  const [newExpense, setNewExpense] = useState({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false, purpose: '' });
 
   const handleAddExpense = async (e) => {
     e.preventDefault();
     if (!newExpense.description || !newExpense.amount || !newExpense.date) return;
     const amount = Number(newExpense.amount);
+    const purpose = newExpense.purpose || suggestPurpose(expenses, newExpense.category, newExpense.description);
     if (isMockSession) {
       setExpenses([
-        { id: Math.max(0, ...expenses.map((x) => x.id)) + 1, category: newExpense.category, description: newExpense.description, amount, date: newExpense.date, isOneOff: !!newExpense.isOneOff },
+        { id: Math.max(0, ...expenses.map((x) => x.id)) + 1, category: newExpense.category, description: newExpense.description, amount, date: newExpense.date, isOneOff: !!newExpense.isOneOff, purpose },
         ...expenses,
       ]);
     } else {
       try {
-        const added = await addExpense({ ...newExpense, amount, createdBy: user?.email });
+        const added = await addExpense({ ...newExpense, amount, purpose, createdBy: user?.email });
         setExpenses([added, ...expenses]);
       } catch (err) {
         setExpensesError(friendlyErrorMessage(err));
         return;
       }
     }
-    setNewExpense({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false });
+    setNewExpense({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false, purpose: '' });
   };
 
   const [editingExpenseId, setEditingExpenseId] = useState(null);
-  const [editExpenseForm, setEditExpenseForm] = useState({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false });
+  const [editExpenseForm, setEditExpenseForm] = useState({ category: EXPENSE_CATEGORIES[0], description: '', amount: '', date: '', isOneOff: false, purpose: '' });
 
   const startEditExpense = (x) => {
     setEditingExpenseId(x.id);
-    setEditExpenseForm({ category: x.category, description: x.description, amount: String(x.amount), date: x.date, isOneOff: !!x.isOneOff });
+    setEditExpenseForm({ category: x.category, description: x.description, amount: String(x.amount), date: x.date, isOneOff: !!x.isOneOff, purpose: x.purpose || suggestPurpose([], x.category, x.description) });
   };
 
   const handleSaveExpenseEdit = async (expense) => {
@@ -6432,6 +6435,8 @@ Pick new people to present next Sunday`;
             <p style={{ color: 'var(--text-secondary)' }}>Retention, time-to-outcome, and who the community actually is - computed from real member data, not modeled.</p>
           </div>
 
+          {isFounder && <MoneyInsights isMockSession={isMockSession} />}
+
           <div className="dashboard-grid" style={{ marginBottom: '32px' }}>
             <div className="glass-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px' }}>
@@ -7864,12 +7869,24 @@ Pick new people to present next Sunday`;
               </div>
             )}
 
-            <form onSubmit={handleAddExpense} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 140px 160px auto auto', gap: '10px', marginBottom: '20px', alignItems: 'center' }}>
+            <form onSubmit={handleAddExpense} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '20px', alignItems: 'center' }}>
               {/* Picking Events ticks One-off for you; untick it for a cost that repeats. */}
               <select className="form-input" value={newExpense.category} onChange={(e) => setNewExpense({ ...newExpense, category: e.target.value, isOneOff: e.target.value === 'Events' ? true : newExpense.isOneOff })}>
                 {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
               <input className="form-input" value={newExpense.description} onChange={(e) => setNewExpense({ ...newExpense, description: e.target.value })} placeholder="Description" />
+              {/* Purpose feeds gross margin and CAC on Insights. Until it's
+                  picked by hand it follows the category, or the last cost
+                  that looks the same (moneyInsights.js). */}
+              <select
+                className="form-input"
+                aria-label="What the cost is for"
+                title={PURPOSE_HINTS[newExpense.purpose || suggestPurpose(expenses, newExpense.category, newExpense.description)]}
+                value={newExpense.purpose || suggestPurpose(expenses, newExpense.category, newExpense.description)}
+                onChange={(e) => setNewExpense({ ...newExpense, purpose: e.target.value })}
+              >
+                {EXPENSE_PURPOSES.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
               <input type="number" step="0.01" className="form-input" value={newExpense.amount} onChange={(e) => setNewExpense({ ...newExpense, amount: e.target.value })} placeholder="Amount (R)" />
               <input type="date" className="form-input" value={newExpense.date} onChange={(e) => setNewExpense({ ...newExpense, date: e.target.value })} />
               <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }} title="One-off costs are not expected again next month">
@@ -7937,6 +7954,9 @@ Pick new people to present next Sunday`;
                           <select className="form-input" style={{ fontSize: '0.8rem', padding: '6px 8px' }} value={editExpenseForm.category} onChange={(e) => setEditExpenseForm({ ...editExpenseForm, category: e.target.value })}>
                             {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                           </select>
+                          <select className="form-input" aria-label="What the cost is for" style={{ fontSize: '0.8rem', padding: '6px 8px', marginTop: '6px' }} value={editExpenseForm.purpose} onChange={(e) => setEditExpenseForm({ ...editExpenseForm, purpose: e.target.value })}>
+                            {EXPENSE_PURPOSES.map((p) => <option key={p} value={p}>{p}</option>)}
+                          </select>
                         </td>
                         <td style={{ padding: '10px 8px' }}>
                           <input className="form-input" style={{ fontSize: '0.8rem', padding: '6px 8px' }} value={editExpenseForm.description} onChange={(e) => setEditExpenseForm({ ...editExpenseForm, description: e.target.value })} />
@@ -7955,7 +7975,7 @@ Pick new people to present next Sunday`;
                     ) : (
                       <tr key={x.id} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.02)' }}>
                         <td style={{ padding: '12px 8px', color: 'var(--text-muted)' }}>{x.date}</td>
-                        <td style={{ padding: '12px 8px' }}><span className="badge badge-warning" style={{ fontSize: '0.65rem' }}>{x.category}</span></td>
+                        <td style={{ padding: '12px 8px' }}><span className="badge badge-warning" style={{ fontSize: '0.65rem' }}>{x.category}</span>{x.purpose && <div title={PURPOSE_HINTS[x.purpose]} style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>{x.purpose}</div>}</td>
                         <td style={{ padding: '12px 8px' }}>
                           {x.description}
                           <button

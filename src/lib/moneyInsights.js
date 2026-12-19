@@ -1,0 +1,105 @@
+// Pure sums behind the Money section on Insights, plus what each expense is
+// for. Kept free of Supabase so they can be unit tested; the raw totals come
+// from get_money_insights (supabase/123_money_insights.sql).
+
+import { sameCost } from './financeForecast';
+
+export const EXPENSE_PURPOSES = ['Delivery', 'CAC', 'Overheads', 'Founder pay', 'Personal'];
+
+export const PURPOSE_HINTS = {
+  Delivery: 'Serving members: events, certs, training, merch',
+  CAC: 'Customer acquisition cost: marketing, video editing, referrals',
+  Overheads: 'Running the business: software, hosting, admin staff, bank fees',
+  'Founder pay': "The founder's own pay",
+  Personal: 'Not a business cost',
+};
+
+/** Same rule as _expense_default_purpose in supabase/037_expenses.sql. */
+const defaultPurpose = (category) => {
+  if (category === 'Marketing') return 'CAC';
+  if (category === 'Events' || category === 'Training & Certifications') return 'Delivery';
+  return 'Overheads';
+};
+
+/**
+ * The purpose to offer for a new expense: whatever the most recent matching
+ * cost in the same category used, otherwise the category's default.
+ */
+export function suggestPurpose(expenses, category, description) {
+  const match = (expenses || [])
+    .filter((x) => x.purpose && x.category === category && sameCost(x.description, description))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  return match?.purpose || defaultPurpose(category);
+}
+
+/** First month with a full set of expenses logged; margins before it would look too good. */
+export const FIRST_COST_MONTH = '2026-09';
+
+const shiftMonth = (key, by) => {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + by, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/** The period picker's choices, given the current 'YYYY-MM'. */
+export function periodOptions(thisMonth) {
+  const last = shiftMonth(thisMonth, -1);
+  const floor = (m) => (m < FIRST_COST_MONTH ? FIRST_COST_MONTH : m);
+  return [
+    { id: 'last3', label: 'Last 3 full months', from: floor(shiftMonth(thisMonth, -3)), to: last },
+    { id: 'last', label: 'Last full month', from: last, to: last },
+    { id: 'now', label: 'This month so far', from: thisMonth, to: thisMonth },
+    { id: 'all', label: 'Since costs were logged (Sep 2026)', from: FIRST_COST_MONTH, to: thisMonth },
+  ];
+}
+
+const ratio = (a, b) => (b > 0 ? a / b : null);
+
+function margins(income, fees, costs) {
+  const cost = (k) => Number(costs[k] || 0);
+  const delivery = cost('Delivery') + fees;
+  const overheads = cost('Overheads') + cost('Personal');
+  const gross = income - delivery;
+  const beforePay = gross - cost('CAC') - overheads;
+  return {
+    income, delivery, gross, cac: cost('CAC'), overheads, personal: cost('Personal'),
+    beforePay, founderPay: cost('Founder pay'), left: beforePay - cost('Founder pay'),
+    grossMargin: ratio(gross, income),
+  };
+}
+
+/** Turns get_money_insights' raw totals into everything the section shows. */
+export function summariseMoney(raw) {
+  const rows = (raw?.months || []).map((m) => ({
+    month: m.month, payers: Number(m.payers), active: Number(m.active), newPayers: Number(m.new_payers),
+    memberIncome: Number(m.member_income), newIncome: Number(m.new_income), fees: Number(m.fees), costs: m.costs || {},
+    ...margins(Number(m.income), Number(m.fees), m.costs || {}),
+  }));
+  const add = (k) => rows.reduce((sum, r) => sum + r[k], 0);
+  const costs = {};
+  EXPENSE_PURPOSES.forEach((p) => { costs[p] = rows.reduce((sum, r) => sum + Number(r.costs[p] || 0), 0); });
+
+  const totals = margins(add('income'), add('fees'), costs);
+  // Per-member figures use member payments only, so a one-off referral fee
+  // doesn't make members look more profitable than they are.
+  const member = margins(add('memberIncome'), add('fees'), costs);
+  const payerMonths = add('payers');
+  const activeMonths = add('active');
+  const perMember = [
+    ['Revenue', member.income], ['Gross profit', member.gross],
+    ['Profit before your pay', member.beforePay], ['Profit after your pay', member.left],
+  ].map(([label, amount]) => ({ label, perPayer: ratio(amount, payerMonths), perActive: ratio(amount, activeMonths) }));
+
+  const newPayers = add('newPayers');
+  const lifetimeAverage = Number(raw?.lifetime?.average || 0);
+  const cac = ratio(totals.cac, newPayers);
+  const lifetimeProfit = member.grossMargin === null ? null : lifetimeAverage * member.grossMargin;
+  const newIncome = add('newIncome');
+  return {
+    rows, totals, perMember, payerMonths, activeMonths, newPayers, cac,
+    firstMonthIncome: ratio(newIncome, newPayers),
+    lifetimeProfit,
+    ltvToCac: cac && lifetimeProfit !== null ? lifetimeProfit / cac : null,
+    memberIncome: member.income, newIncome, existingIncome: member.income - newIncome,
+  };
+}
