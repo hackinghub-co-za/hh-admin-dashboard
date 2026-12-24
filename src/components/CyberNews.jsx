@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MessageCircle, Newspaper, SmilePlus } from 'lucide-react';
+import { Mail, MessageCircle, Newspaper, SmilePlus } from 'lucide-react';
 import { fetchCyberNews, mockCyberNews, NEWS_REGIONS, timeAgo } from '../lib/cyberNewsData';
 import { applyReaction, fetchNewsEngagement, NEWS_EMOJI, setNewsReaction } from '../lib/newsDiscussionData';
 import NewsComments from './NewsComments';
 
+// Member wins, new videos, a career tip and events, once a month.
+const NEWSLETTER_URL = 'https://siyacybersecurity.substack.com';
 const REFRESH_MS = 10 * 60 * 1000;
 const FIRST = 6;
 const pill = {
@@ -141,6 +143,9 @@ export default function CyberNews({ isMockSession = false, headshotFor, myEmail 
           {showAll ? 'Show less' : `Show ${stories.length - FIRST} more`}
         </button>
       )}
+      <a href={NEWSLETTER_URL} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '16px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-cyan)', textDecoration: 'none' }}>
+        <Mail size={15} /> Get Siya's monthly newsletter
+      </a>
     </section>
   );
 }
