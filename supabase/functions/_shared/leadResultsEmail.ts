@@ -15,6 +15,7 @@
 
 export const FROM_ADDRESS = 'Siya from Hacking Hub <siya@hackinghub.co.za>';
 export const BOOKING_URL = 'https://cal.com/siya-gladile-yabcoe/15min';
+const NEWSLETTER_URL = 'https://siyacybersecurity.substack.com';
 
 const C = { navy: '#17183c', ink: '#1b1d3a', ink3: '#6b7096', line: '#e3e5f1', soft: '#f4f6fb', green: '#17a856' };
 
@@ -102,6 +103,7 @@ function shell(eyebrow: string, heading: string, body: string): string {
     <h2 style="font-size:23px;line-height:1.25;color:${C.navy};margin:6px 0 16px;">${heading}</h2>
     ${body}
     <p style="margin:18px 0 0;font-size:15px;">Speak soon,<br>Siya Gladile<br>Founder, Hacking Hub</p>
+    <p style="margin:18px 0 0;font-size:13px;color:${C.ink3};">P.S. Once a month I send a free newsletter with member stories, my new videos, one career tip and the cyber events worth your time. <a href="${NEWSLETTER_URL}" style="color:${C.green};font-weight:700;">Get the monthly newsletter</a>.</p>
   </div>`;
 }
 

@@ -18,6 +18,7 @@ const FROM_ADDRESS = 'Siya from Hacking Hub <siya@hackinghub.co.za>';
 const BOOKING_URL = 'https://cal.com/siya-gladile-yabcoe/15min';
 const YOUTUBE_URL = 'https://www.youtube.com/@Siya-cybersecurity';
 const TIKTOK_URL = 'https://www.tiktok.com/@siya.gladile';
+const NEWSLETTER_URL = 'https://siyacybersecurity.substack.com';
 
 const RESOURCES = [
   { title: 'Cisco Networking Academy: Cybersecurity career path', blurb: 'Free courses from Cisco that take you from the basics towards a first cyber role', url: 'https://www.netacad.com/career-paths/cybersecurity?courseLang=en-US' },
@@ -66,8 +67,8 @@ export function buildApplicationEmail(fullName: string | null, qualified: boolea
     </a>`).join('');
 
   const socials = `${h3('Follow along')}
-    <p style="margin:0 0 10px;font-size:15px;">I post free cyber career content every week. Subscribe so you don’t miss it.</p>
-    <p style="margin:0 0 6px;">${button(YOUTUBE_URL, 'Subscribe on YouTube', C.navy)}${button(TIKTOK_URL, 'Follow on TikTok', C.green)}</p>`;
+    <p style="margin:0 0 10px;font-size:15px;">I post free cyber career content every week, and send one newsletter a month with member wins, a career tip and upcoming events.</p>
+    <p style="margin:0 0 6px;">${button(YOUTUBE_URL, 'Subscribe on YouTube', C.navy)}${button(TIKTOK_URL, 'Follow on TikTok', C.green)}${button(NEWSLETTER_URL, 'Get the monthly newsletter', C.navy)}</p>`;
 
   const callPart = qualified ? `
     <p style="margin:0 0 12px;font-size:15px;">Thank you for applying to Elite Operative. I read every application myself and will review yours within 2 working days. The next step is a short call so we can see if Elite is the right fit for you. Book a time that suits you now:</p>
