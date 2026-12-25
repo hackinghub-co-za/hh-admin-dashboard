@@ -36,3 +36,10 @@ export async function removeMentee(mentorEmail, menteeEmail) {
     .eq('mentee_email', menteeEmail.toLowerCase());
   if (error) throw error;
 }
+
+/** Admin: every mentor-member assignment, for the Mentor assignments card. */
+export async function fetchAllMentorMentees() {
+  const { data, error } = await supabase.from('mentor_mentees').select('mentor_email, mentee_email');
+  if (error) throw error;
+  return (data || []).map((row) => ({ mentorEmail: row.mentor_email, menteeEmail: row.mentee_email }));
+}

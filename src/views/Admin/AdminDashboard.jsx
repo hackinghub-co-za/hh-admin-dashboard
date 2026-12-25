@@ -30,7 +30,7 @@ import PathwayStaffNote from '../../components/PathwayStaffNote';
 // payfast_transactions table (see 033_payfast_transactions.sql PART 2) and
 // the real file has been removed and purged from git history entirely.
 import payfastTransactionsMockData from '../../data/payfastTransactions.mock.json';
-import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_TITLES, missingCoreFoundations, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, SPECIALTIES, JOB_READINESS_STAGES, MEMBERSHIP_TIERS } from '../../lib/memberOptions';
+import { studyYearLabel, LAPSED_AFTER_DAYS, MEETING_OVERDUE_AFTER_DAYS, ROADMAP_STALE_AFTER_DAYS, ROADMAP_TRACKS, ROADMAP_PHASES, CORE_FOUNDATIONS_CATALOG, CORE_FOUNDATION_TITLES, missingCoreFoundations, CORE_FOUNDATIONS_MIN_REQUIRED, ROADMAP_ITEM_DESCRIPTIONS, SPECIALIZATION_UNLOCK_MIN, SPECIALIZATION_CATALOGS, PROJECT_CATALOGS, PROJECTS_UNLOCK_PERCENT, ADVANCED_CATALOGS, EXAM_READINESS_CATALOGS, matchExamReadinessCert, EXAM_NUDGE_WINDOW_DAYS, EXAM_NUDGE_THRESHOLD_PCT, REFERRAL_REWARD_AMOUNT, ROADMAP_ITEM_LINKS, MEMBERSHIP_TIERS } from '../../lib/memberOptions';
 import { formatDate } from '../../lib/dateFormat';
 import {
   fetchMemberProfiles,
@@ -66,6 +66,7 @@ import { fetchFocusFive, addToFocusFive, removeFromFocusFive, fetchTodaysFocusFi
 import { fetchMemberDirectory } from '../../lib/memberDirectoryData';
 import { fetchRoadmapExclusions } from '../../lib/roadmapExclusionsData';
 import { fetchMenteesForMentor, addMentee, removeMentee } from '../../lib/mentorMenteesData';
+import MentorAssignments from '../../components/MentorAssignments';
 import {
   fetchAllCommunityBroadcasts, addCommunityBroadcast, updateCommunityBroadcast, deleteCommunityBroadcast,
   fetchAllCommunityWins, addCommunityWin, updateCommunityWin, deleteCommunityWin,
@@ -807,25 +808,6 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
   // status), so this is its own toggle rather than folded into that
   // mutually-exclusive row - see memberRoster's onBreak (095_take_a_break.sql).
   const [memberOnBreakFilter, setMemberOnBreakFilter] = useState(false);
-  // Member Sheet column sort - null key means the default (name, A-Z).
-  // Clicking the same column again flips direction; clicking a different
-  // one starts that column fresh at ascending.
-  const [memberSheetSort, setMemberSheetSort] = useState({ key: null, dir: 'asc' });
-  // Per-column Member Sheet filters, independent of the card grid's own
-  // search/status filter above - 'All' (or '') means that column doesn't
-  // narrow the sheet at all. Kept as one object so resetting is a single
-  // setState rather than N separate ones.
-  const emptyMemberSheetFilters = {
-    name: '',
-    specialty: 'All',
-    tier: 'All',
-    jobReadiness: 'All',
-    meeting: 'All',
-    owed: 'All',
-    startFrom: '',
-    startTo: '',
-  };
-  const [memberSheetFilters, setMemberSheetFilters] = useState(emptyMemberSheetFilters);
   // 'grid' (the original flat card grid) or 'domain' (grouped by
   // Specialization track - see GroupedMemberDirectory).
   const [memberViewMode, setMemberViewMode] = useState('grid');
@@ -3846,281 +3828,13 @@ Pick new people to present next Sunday`;
             </p>
           )}
 
-          {/* Member Sheet - a flat, scannable spreadsheet-style view of the
-              whole roster (not the search/status filter below - this is a
-              quick-scan overview, independent of that). Defaults to name
-              order; the four data columns (meeting/spent/owed/start date)
-              are click-to-sort via memberSheetSort. */}
-          {(() => {
-            // Same join-date fallback chain as Insights' joinDateFor (manual
-            // start date > real onboarding timestamp > first real payment) -
-            // one definition of "when did this member actually start" reused
-            // everywhere it's needed, not redefined per view.
-            const startDateFor = (m) => {
-              const raw = m.profile?.manualStartDate || m.profile?.onboardedAt || m.firstPaymentDate;
-              return raw ? new Date(raw) : null;
-            };
-
-            const sheetSortValue = (m, key) => {
-              switch (key) {
-                case 'lastMeeting': return m.lastMeetingDate ? new Date(m.lastMeetingDate).getTime() : null;
-                case 'moneySpent': return m.totalSpent;
-                case 'moneyOwed': return m.profile?.moneyOwed || 0;
-                case 'startDate': { const d = startDateFor(m); return d ? d.getTime() : null; }
-                default: return null;
-              }
-            };
-
-            // Active and Active (Permanent) only - memberRoster's computed
-            // `status` already collapses both of those real profile
-            // statuses into a single 'Active' bucket (see memberRoster's
-            // build above), distinct from 'Lapsed' (derived from a stale
-            // last payment, not an admin-set status), 'Leaving', and
-            // 'Left'. Filtering on 'Active' here is exactly "Active or
-            // Active (Permanent)", nothing else.
-            const activeMemberRoster = memberRoster.filter((m) => m.status === 'Active');
-
-            // Same overdue math as the per-row render below, hoisted so the
-            // Last 1on1 Meeting filter can use the identical definition of
-            // "overdue" rather than a second copy that could drift.
-            const meetingStatusFor = (m) => {
-              if (!m.lastMeetingDate) return 'Never met';
-              const daysSince = Math.floor((today - new Date(m.lastMeetingDate)) / (1000 * 60 * 60 * 24));
-              return daysSince > MEETING_OVERDUE_AFTER_DAYS ? 'Overdue' : 'Up to date';
-            };
-
-            const sheetDistinctTiers = [...new Set(activeMemberRoster.map((m) => m.lastPlan).filter(Boolean))];
-
-            // % of this member's own roadmap_items marked completed, across
-            // every phase (Core Foundations + whatever Specialization/
-            // Projects/Advanced they've unlocked) - not just Specialization,
-            // since a member who's still working through Core Foundations
-            // shouldn't read as "0%" here. allRoadmapItems is already loaded
-            // for the whole roster (feeds Stale Roadmaps above), so this is
-            // a free client-side derive, no extra fetch.
-            const roadmapPercentByEmail = allRoadmapItems.reduce((acc, item) => {
-              const key = item.memberEmail.toLowerCase();
-              if (!acc[key]) acc[key] = { total: 0, done: 0 };
-              acc[key].total += 1;
-              if (item.completed) acc[key].done += 1;
-              return acc;
-            }, {});
-            const roadmapPercentFor = (m) => {
-              const stats = roadmapPercentByEmail[m.email.toLowerCase()];
-              if (!stats || stats.total === 0) return null;
-              return Math.round((stats.done / stats.total) * 100);
-            };
-
-            const filteredMemberSheetRows = activeMemberRoster.filter((m) => {
-              const f = memberSheetFilters;
-              if (f.name.trim() && !m.member.toLowerCase().includes(f.name.trim().toLowerCase())) return false;
-              if (f.specialty !== 'All' && (m.profile?.specialty || 'Not Set') !== f.specialty) return false;
-              if (f.tier !== 'All' && m.lastPlan !== f.tier) return false;
-              if (f.jobReadiness !== 'All' && (m.profile?.jobReadiness || 'Not Started') !== f.jobReadiness) return false;
-              if (f.meeting !== 'All' && meetingStatusFor(m) !== f.meeting) return false;
-              if (f.owed === 'Owes money' && !(m.profile?.moneyOwed > 0)) return false;
-              if (f.owed === 'Nothing owed' && m.profile?.moneyOwed > 0) return false;
-              if (f.startFrom || f.startTo) {
-                const d = startDateFor(m);
-                if (!d) return false;
-                if (f.startFrom && d < new Date(f.startFrom)) return false;
-                if (f.startTo && d > new Date(`${f.startTo}T23:59:59`)) return false;
-              }
-              return true;
-            });
-
-            const { key: sortKey, dir: sortDir } = memberSheetSort;
-            const sortedRows = [...filteredMemberSheetRows].sort((a, b) => {
-              if (!sortKey) return a.member.localeCompare(b.member);
-              const va = sheetSortValue(a, sortKey);
-              const vb = sheetSortValue(b, sortKey);
-              // A missing value (no synced meeting, no known start date)
-              // isn't meaningfully "low" or "high" - it's just unknown, so
-              // it always sorts last regardless of direction rather than
-              // clustering at whichever end the direction happens to favor.
-              if (va === null && vb === null) return a.member.localeCompare(b.member);
-              if (va === null) return 1;
-              if (vb === null) return -1;
-              return (va - vb) * (sortDir === 'asc' ? 1 : -1);
-            });
-
-            const toggleSort = (key) => setMemberSheetSort((prev) => (
-              prev.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }
-            ));
-
-            const sortableHeader = (label, key) => {
-              const active = sortKey === key;
-              return (
-                <th
-                  onClick={() => toggleSort(key)}
-                  style={{
-                    padding: '10px 8px',
-                    color: active ? 'var(--accent-cyan)' : 'var(--text-muted)',
-                    position: 'sticky',
-                    top: 0,
-                    background: 'var(--bg-secondary)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {label} {active ? (sortDir === 'asc' ? '▲' : '▼') : ''}
-                </th>
-              );
-            };
-
-            const hasActiveFilters = JSON.stringify(memberSheetFilters) !== JSON.stringify(emptyMemberSheetFilters);
-            const filterSelectStyle = { fontSize: '0.78rem', padding: '6px 8px', width: 'auto' }; // .form-input defaults to 100% width, which stacked every filter on its own row
-
-            return (
-              <div className="glass-card" style={{ marginBottom: '24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-                  <ListChecks size={18} color="var(--accent-cyan)" />
-                  <h3 style={{ margin: 0 }}>Member Sheet</h3>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    ({sortedRows.length === activeMemberRoster.length ? `${activeMemberRoster.length} active` : `${sortedRows.length} of ${activeMemberRoster.length} active`})
-                  </span>
-                </div>
-
-                {/* Per-column filters - independent of the card grid's own
-                    search/status filter elsewhere on this tab. */}
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px', alignItems: 'center' }}>
-                  <input
-                    className="form-input"
-                    style={{ ...filterSelectStyle, width: '160px' }}
-                    placeholder="Filter by name..."
-                    value={memberSheetFilters.name}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, name: e.target.value }))}
-                  />
-                  <select
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.specialty}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, specialty: e.target.value }))}
-                  >
-                    <option value="All">All Specialties</option>
-                    {SPECIALTIES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                  <select
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.tier}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, tier: e.target.value }))}
-                  >
-                    <option value="All">All Tiers</option>
-                    {sheetDistinctTiers.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                  <select
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.jobReadiness}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, jobReadiness: e.target.value }))}
-                  >
-                    <option value="All">All Job Readiness</option>
-                    {JOB_READINESS_STAGES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                  <select
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.meeting}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, meeting: e.target.value }))}
-                  >
-                    <option value="All">All 1on1 Status</option>
-                    <option value="Overdue">Overdue</option>
-                    <option value="Up to date">Up to date</option>
-                    <option value="Never met">Never met</option>
-                  </select>
-                  <select
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.owed}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, owed: e.target.value }))}
-                  >
-                    <option value="All">Owed: All</option>
-                    <option value="Owes money">Owes money</option>
-                    <option value="Nothing owed">Nothing owed</option>
-                  </select>
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Start date:</span>
-                  <input
-                    type="date"
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.startFrom}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, startFrom: e.target.value }))}
-                  />
-                  <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>to</span>
-                  <input
-                    type="date"
-                    className="form-input"
-                    style={filterSelectStyle}
-                    value={memberSheetFilters.startTo}
-                    onChange={(e) => setMemberSheetFilters((prev) => ({ ...prev, startTo: e.target.value }))}
-                  />
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ fontSize: '0.78rem', padding: '6px 12px' }}
-                      onClick={() => setMemberSheetFilters(emptyMemberSheetFilters)}
-                    >
-                      Clear Filters
-                    </button>
-                  )}
-                </div>
-
-                <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <th style={{ padding: '10px 8px', color: 'var(--text-muted)', position: 'sticky', top: 0, background: 'var(--bg-secondary)' }}>Name</th>
-                        <th style={{ padding: '10px 8px', color: 'var(--text-muted)', position: 'sticky', top: 0, background: 'var(--bg-secondary)' }}>Specialty</th>
-                        <th style={{ padding: '10px 8px', color: 'var(--text-muted)', position: 'sticky', top: 0, background: 'var(--bg-secondary)' }}>Tier</th>
-                        {sortableHeader('Last 1on1 Meeting', 'lastMeeting')}
-                        <th style={{ padding: '10px 8px', color: 'var(--text-muted)', position: 'sticky', top: 0, background: 'var(--bg-secondary)' }}>Job Readiness</th>
-                        {sortableHeader('Money Spent', 'moneySpent')}
-                        {sortableHeader('Money Owed', 'moneyOwed')}
-                        {sortableHeader('Start Date', 'startDate')}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortedRows.map((m) => {
-                        const daysSinceMeeting = m.lastMeetingDate ? Math.floor((today - new Date(m.lastMeetingDate)) / (1000 * 60 * 60 * 24)) : null;
-                        const meetingOverdue = daysSinceMeeting !== null && daysSinceMeeting > MEETING_OVERDUE_AFTER_DAYS;
-                        const owed = m.profile?.moneyOwed || 0;
-                        const startDate = startDateFor(m);
-                        return (
-                          <tr
-                            key={m.email}
-                            onClick={() => setSelectedMemberEmail(m.email)}
-                            className="hover-glow"
-                            style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.02)', cursor: 'pointer' }}
-                          >
-                            <td style={{ padding: '10px 8px', fontWeight: 600 }}>{m.member}</td>
-                            <td style={{ padding: '10px 8px', color: 'var(--text-secondary)' }}>
-                              {m.profile?.specialty || 'Not Set'}
-                              {roadmapPercentFor(m) !== null && (
-                                <span style={{ marginLeft: '6px', fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--accent-cyan)' }}>
-                                  ({roadmapPercentFor(m)}%)
-                                </span>
-                              )}
-                            </td>
-                            <td style={{ padding: '10px 8px', color: 'var(--text-secondary)' }}>{m.lastPlan || '—'}</td>
-                            <td style={{ padding: '10px 8px', color: meetingOverdue ? 'var(--danger)' : 'var(--text-secondary)', fontWeight: meetingOverdue ? 600 : 400 }}>
-                              {m.lastMeetingDate ? `${formatDate(m.lastMeetingDate)}${meetingOverdue ? ` (${daysSinceMeeting}d ago)` : ''}` : '—'}
-                            </td>
-                            <td style={{ padding: '10px 8px', color: 'var(--text-secondary)' }}>{m.profile?.jobReadiness || 'Not Started'}</td>
-                            <td style={{ padding: '10px 8px', color: 'var(--success)' }}>R {m.totalSpent.toLocaleString('en-ZA', { minimumFractionDigits: 0 })}</td>
-                            <td style={{ padding: '10px 8px', color: owed ? 'var(--warning)' : 'var(--text-secondary)' }}>R {owed.toLocaleString('en-ZA', { minimumFractionDigits: 0 })}</td>
-                            <td style={{ padding: '10px 8px', color: 'var(--text-secondary)' }}>{startDate ? formatDate(startDate) : '—'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            );
-          })()}
+          {/* Which member each mentor looks after (replaced the Member Sheet). */}
+          <MentorAssignments
+            members={memberRoster.filter((m) => m.status === 'Active')}
+            userEmail={user?.email}
+            isMockSession={isMockSession}
+            onOpenMember={(email) => setSelectedMemberEmail(email)}
+          />
 
           {/* "Before you go" (121_retention.sql): requests for smaller
               payments and how save offers ended. */}
