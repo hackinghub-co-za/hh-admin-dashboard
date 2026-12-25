@@ -574,9 +574,12 @@ p {
 .onb-center h1 { font-size: 40px; }
 .onb-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .onb-grid.three { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.onb-intro { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 48px; align-items: center; align-content: center; }
-.onb-intro > .onb-art { grid-column: 2; grid-row: 1 / span 3; height: auto; }
+.onb-intro { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto auto auto 1fr; column-gap: 48px; }
+.onb-intro > .onb-art { grid-column: 2; grid-row: 1 / -1; height: auto; align-self: center; }
 .onb-intro > :not(.onb-art) { grid-column: 1; }
+.onb-intro > h1 { grid-row: 2; }
+.onb-intro > .onb-lead { grid-row: 3; }
+.onb-intro > .onb-badge { grid-row: 4; }
 .onb-intro .onb-badge { justify-self: start; }
 .onb-art svg { width: 100%; max-width: 320px; height: auto; }
 .onb-intro h1 { font-size: 38px; }
