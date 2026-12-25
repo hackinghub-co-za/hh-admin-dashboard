@@ -113,3 +113,10 @@ export async function fetchNewMembersOnboarding(days = 30) {
     steps: row.steps || {},
   }));
 }
+
+/** First-run onboarding (FirstRunOnboarding.jsx): the role the member is
+ * aiming for and their age range. A null leaves that field as it is. */
+export async function saveMyOnboardingAnswers({ goal, age }) {
+  const { error } = await supabase.rpc('save_my_onboarding_answers', { p_specialty: goal || null, p_age: age || null });
+  if (error) throw error;
+}

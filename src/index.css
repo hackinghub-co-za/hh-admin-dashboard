@@ -488,3 +488,77 @@ p {
 @media (max-width: 760px) {
   .hh-awards-ballot { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* First-run onboarding (FirstRunOnboarding.jsx): an app-style flow in a
+   phone-sized panel. Same navy, green and duo-pop as the rest of the portal. */
+.onb-stage { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(circle at 50% 0%, #1c1e42 0%, #0a0b1c 70%); }
+.onb-phone { position: relative; width: min(440px, 100%); height: min(880px, calc(100vh - 32px)); background: #12132b; color: #f3f4f6; border-radius: 36px; border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 30px 80px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden; font-family: var(--font-sans); }
+.onb-glow { position: absolute; width: 520px; height: 520px; left: -160px; top: -250px; border-radius: 50%; background: radial-gradient(circle, rgba(94,227,122,0.2), rgba(94,227,122,0) 65%); pointer-events: none; }
+.onb-top { position: relative; display: flex; align-items: center; gap: 14px; padding: 26px 22px 6px; }
+.onb-back { width: 44px; height: 44px; flex: none; border-radius: 14px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.onb-bar { flex: 1; height: 12px; border-radius: 99px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.onb-bar > div { height: 100%; border-radius: 99px; background: #5ee37a; transition: width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.onb-count { width: 40px; text-align: right; font-size: 13px; font-weight: 700; color: #9ca3af; }
+.onb-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 22px 22px 8px; display: flex; flex-direction: column; }
+.onb-body h1 { margin: 0; font-size: 28px; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; }
+.onb-lead { margin: 10px 0 20px; font-size: 16px; line-height: 1.55; color: #b7bccb; }
+.onb-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.onb-center h1 { font-size: 34px; line-height: 1.08; }
+.onb-kicker { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: #5ee37a; }
+.onb-logo { position: relative; width: 170px; height: 170px; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; }
+.onb-logo img { width: 124px; height: 124px; object-fit: cover; position: relative; border-radius: 34px; border: 1px solid rgba(94,227,122,0.35); box-shadow: 0 12px 40px rgba(94,227,122,0.18); }
+.onb-ring { position: absolute; inset: 20px; border-radius: 50%; border: 2px solid #5ee37a; animation: onb-ring 2.4s ease-out infinite; }
+.onb-ring.late { animation-delay: 1.2s; }
+.onb-success { width: 110px; height: 110px; border-radius: 50%; background: #5ee37a; color: #12132b; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 0 #17a856; position: relative; }
+.onb-intro { display: flex; flex-direction: column; }
+.onb-intro h1 { font-size: 32px; line-height: 1.1; }
+.onb-art { height: 270px; display: flex; align-items: center; justify-content: center; }
+.onb-badge { align-self: flex-start; margin: 4px 0 0; padding: 8px 14px; border-radius: 99px; background: rgba(94,227,122,0.12); color: #5ee37a; font-size: 14px; font-weight: 700; }
+.onb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.onb-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.onb-grid.three .onb-choice-title { font-size: 26px; }
+.onb-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.onb-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.onb-pills .onb-choice { padding: 10px 16px; min-height: 44px; }
+.onb-choice { text-align: left; padding: 14px; border-radius: 16px; border: 2px solid rgba(255,255,255,0.12); border-bottom-width: 5px; background: #1c1e3d; color: #f3f4f6; cursor: pointer; font-family: inherit; display: flex; flex-direction: column; gap: 3px; transition: transform 0.1s; }
+.onb-choice.on { border-color: #5ee37a; background: rgba(94,227,122,0.12); }
+.onb-choice:active { transform: translateY(3px) scale(0.98); border-bottom-width: 2px; }
+.onb-choice-title { display: block; font-size: 15px; font-weight: 800; line-height: 1.25; }
+.onb-choice-hint { display: block; font-size: 13px; line-height: 1.35; color: #9ca3af; }
+.onb-task { flex-direction: row; align-items: center; gap: 14px; }
+.onb-tick { width: 36px; height: 36px; flex: none; border-radius: 11px; border: 2px solid #4a4e80; color: #9ca3af; display: flex; align-items: center; justify-content: center; }
+.onb-tick.on { background: #5ee37a; border-color: #5ee37a; color: #12132b; }
+.onb-label, .onb-field label { font-size: 14px; font-weight: 700; color: #d5d8e4; margin-top: 4px; }
+.onb-field { display: flex; flex-direction: column; gap: 6px; }
+.onb-field input, .onb-field select { height: 52px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.14); background: #1c1e3d; color: #f3f4f6; font-size: 16px; padding: 0 14px; font-family: inherit; }
+.onb-field input:disabled { opacity: 0.5; }
+.onb-check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: #d5d8e4; min-height: 44px; }
+.onb-check input { width: 20px; height: 20px; accent-color: #5ee37a; }
+.onb-note { margin: 18px 0 0; padding: 16px 18px; border-radius: 16px; background: rgba(94,227,122,0.1); border: 1px solid rgba(94,227,122,0.25); font-size: 15px; line-height: 1.5; color: #d9f7df; }
+.onb-hint { margin: 4px 0 0; font-size: 14px; color: #8b91a6; }
+.onb-preview { width: 100%; box-sizing: border-box; padding: 16px; border-radius: 18px; background: #1c1e3d; border: 1px solid rgba(255,255,255,0.08); text-align: left; display: flex; flex-direction: column; gap: 12px; }
+.onb-preview-row { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+.onb-preview-row small { display: block; font-size: 13px; color: #9ca3af; font-weight: 500; }
+.onb-preview-row.dim { opacity: 0.65; }
+.onb-foot { position: relative; padding: 12px 22px 26px; display: flex; flex-direction: column; gap: 12px; }
+.onb-dots { display: flex; justify-content: center; gap: 8px; }
+.onb-dots span { width: 8px; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.2); transition: width 0.3s; }
+.onb-dots span.on { width: 26px; background: #5ee37a; }
+.onb-cta { height: 58px; border-radius: 16px; border: 0; border-bottom: 5px solid #17a856; background: #5ee37a; color: #12132b; font-size: 17px; font-weight: 800; font-family: inherit; cursor: pointer; }
+.onb-cta:active:not(:disabled) { transform: translateY(3px) scale(0.98); border-bottom-width: 2px; }
+.onb-cta:disabled { background: #2a2d55; color: #7c82a3; border-bottom-color: #1f2147; cursor: not-allowed; }
+.onb-skip { height: 44px; border: 0; background: none; color: #9ca3af; font-size: 15px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.onb-error { font-size: 14px; line-height: 1.45; color: #fca5a5; display: flex; flex-direction: column; gap: 6px; }
+.onb-error button { align-self: flex-start; background: none; border: 0; padding: 0; color: #f3f4f6; text-decoration: underline; font: inherit; cursor: pointer; }
+.onb-phone button:focus-visible, .onb-phone input:focus-visible, .onb-phone select:focus-visible { outline: 3px solid #5ee37a; outline-offset: 3px; }
+.onb-rise { animation: onb-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.onb-rise2 { animation: onb-rise 0.5s 0.08s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.onb-rise3 { animation: onb-rise 0.5s 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.onb-bob { animation: onb-bob 4s ease-in-out infinite; }
+@keyframes onb-rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+@keyframes onb-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes onb-ring { from { transform: scale(0.6); opacity: 0.7; } to { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .onb-rise, .onb-rise2, .onb-rise3, .onb-bob, .onb-ring, .onb-phone .duo-pop { animation: none; }
+  .onb-bar > div, .onb-dots span { transition: none; }
+}

@@ -294,3 +294,31 @@ $$;
 GRANT EXECUTE ON FUNCTION public.get_new_members_onboarding(INTEGER) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.get_new_members_onboarding(INTEGER) FROM PUBLIC, anon;
 
+
+-- =========================================================================
+-- FIRST-RUN ONBOARDING ANSWERS (2026-12-25)
+-- =========================================================================
+-- The first-run flow (src/components/FirstRunOnboarding.jsx) asks which role
+-- a member is aiming for and their age range. update_my_directory_profile
+-- (010) saves the whole profile at once and would clear the fields the flow
+-- doesn't ask about, so this sets just these two on the caller's own row.
+-- A null leaves that field as it is. Values must match SPECIALTIES and AGES
+-- in src/lib/memberOptions.js.
+CREATE OR REPLACE FUNCTION public.save_my_onboarding_answers(p_specialty TEXT, p_age TEXT)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF p_specialty IS NOT NULL AND p_specialty NOT IN ('Not Set', 'Cybersecurity Analyst', 'Cloud Security', 'DevSecOps', 'IAM', 'AI Security', 'GRC', 'Network Security') THEN
+    RAISE EXCEPTION 'Pick one of the listed roles.';
+  END IF;
+  IF p_age IS NOT NULL AND p_age NOT IN ('18-21', '21-24', '24-27', '27-30', '30-35', '35-40', '40+') THEN
+    RAISE EXCEPTION 'Pick one of the listed age ranges.';
+  END IF;
+  UPDATE public.member_profiles
+  SET specialty = COALESCE(p_specialty, specialty), age = COALESCE(p_age, age)
+  WHERE email = lower(auth.jwt() ->> 'email');
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.save_my_onboarding_answers(TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_my_onboarding_answers(TEXT, TEXT) TO authenticated;

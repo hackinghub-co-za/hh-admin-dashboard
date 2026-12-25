@@ -5,7 +5,7 @@ import Login from './views/Login';
 import LegalPage from './views/LegalPage';
 import AdminDashboard from './views/Admin/AdminDashboard';
 import MemberPortal from './views/Member/MemberPortal';
-import OnboardingSequence from './components/OnboardingSequence';
+import FirstRunOnboarding from './components/FirstRunOnboarding';
 import OffboardingSequence from './components/OffboardingSequence';
 import ProfileGate from './components/ProfileGate';
 import WeeklyUpdateGate from './components/WeeklyUpdateGate';
@@ -114,7 +114,7 @@ export default function App() {
   // One-shot signal: set when a member picks "Set Up My Profile" at the end of
   // onboarding, so the Members tab opens with the edit form already up instead
   // of just landing on the tab. MemberPortal clears it once handled.
-  const [autoOpenProfileEdit, setAutoOpenProfileEdit] = useState(false);
+  const [autoOpenProfileEdit] = useState(false);
   // Re-checked live (resize + orientation change) rather than once on mount,
   // so rotating a tablet or resizing a window updates the gate immediately
   // instead of requiring a reload.
@@ -412,23 +412,27 @@ export default function App() {
     setGettingStartedGateActive(false);
   };
 
-  // Fires from the sequence's "Set Up My Profile" / "Enter the Hub" buttons.
-  // `shouldEditProfile` is true only for the former - routes straight to the
-  // Members tab with the edit form already open instead of the dashboard.
-  const handleOnboardingDone = async (shouldEditProfile) => {
+  // Fires when the first-run flow finishes. `nextTab` is where to land:
+  // 'meetings' when they chose to book a first one-on-one, else 'dashboard'.
+  // The flow asks everything the profile gate needs, so the gate is checked
+  // again here rather than trusting the answer from sign-in.
+  const handleOnboardingDone = async (nextTab = 'dashboard') => {
     if (!isMockSession) {
       try {
         await markOnboardingComplete();
       } catch (err) {
         console.error('Failed to persist onboarding completion:', err.message);
       }
+      try {
+        setNeedsProfileGate((await fetchProfileGateMissing()).length > 0);
+      } catch (err) {
+        console.error('Profile gate re-check failed - leaving it as it was:', err.message);
+      }
     }
     setNeedsOnboarding(false);
-    if (shouldEditProfile) {
-      setActiveTab('members');
-      setAutoOpenProfileEdit(true);
-    }
+    setActiveTab(nextTab === 'meetings' ? 'meetings' : 'dashboard');
   };
+
 
   // "Replay Intro" from the sidebar - re-shows the sequence without touching
   // the persisted `onboarded_at` flag.
@@ -543,7 +547,7 @@ export default function App() {
   }
 
   if (!isStaff && needsOnboarding) {
-    return <OnboardingSequence user={user} onComplete={handleOnboardingDone} />;
+    return <FirstRunOnboarding user={user} isMockSession={isMockSession} onComplete={handleOnboardingDone} />;
   }
 
   if (!isStaff && needsProfileGate) {
