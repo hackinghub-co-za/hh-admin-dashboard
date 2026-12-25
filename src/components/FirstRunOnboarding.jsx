@@ -28,6 +28,18 @@ const TASKS = [
   { key: 'book_1on1', title: 'Book your first one-on-one', hint: 'We’ll take you to Meetings when you finish', Icon: CalendarCheck },
 ];
 
+// The sidebar checklist on laptop screens: each step and the screens in it.
+const STEPS = [
+  { label: 'Welcome', screens: ['welcome'] },
+  { label: 'How Hacking Hub works', screens: INTRO_SCREENS },
+  { label: 'Your goal', screens: ['goal'] },
+  { label: 'Where you are now', screens: ['work'] },
+  { label: 'About you', screens: ['about'] },
+  { label: 'Your qualification', screens: ['study'] },
+  { label: 'Study hours', screens: ['hours'] },
+  { label: 'Your first week', screens: ['week'] },
+];
+
 function Art({ screen }) {
   // Simple flat drawings, one per intro screen.
   if (screen === 'roadmap') {
@@ -154,6 +166,26 @@ export default function FirstRunOnboarding({ user, isMockSession = false, onComp
     <div className="onb-stage">
       <main className="onb-phone" aria-labelledby="onb-title">
         <div className="onb-glow" aria-hidden="true" />
+
+        <aside className="onb-side" aria-label="Setup steps">
+          <div className="onb-brand"><img src={logo} alt="" /><b>Hacking Hub</b></div>
+          <p className="onb-side-title">Set up your account</p>
+          <ol className="onb-steps">
+            {STEPS.map((st) => {
+              const last = SCREENS.indexOf(st.screens[st.screens.length - 1]);
+              const state = st.screens.includes(screen) ? 'now' : last < index ? 'done' : '';
+              return (
+                <li key={st.label} className={state} aria-current={state === 'now' ? 'step' : undefined}>
+                  <span className="onb-step-dot">{state === 'done' ? <Check size={13} strokeWidth={3.4} /> : null}</span>
+                  {st.label}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="onb-side-foot">Takes about three minutes. You can change any answer later from your profile.</p>
+        </aside>
+
+        <div className="onb-main">
 
         {showBar && (
           <div className="onb-top">
@@ -340,6 +372,7 @@ export default function FirstRunOnboarding({ user, isMockSession = false, onComp
             <button type="button" className="onb-cta" disabled={!ready || saving} onClick={next}>{screen === 'welcome' ? 'Let’s go' : isIntro ? 'Next' : cta}</button>
           )}
           {isIntro && <button type="button" className="onb-skip" onClick={() => go('goal')}>Skip the intro</button>}
+        </div>
         </div>
       </main>
     </div>
