@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createPayfastCheckoutUrl } from '../../lib/payfast';
+import EftCheckout from '../../components/EftCheckout';
 import { quoteForDate } from '../../lib/dailyQuote';
 import { nextItemsMissingDeadline, nextRoadmapItems } from '../../lib/roadmapDeadlines';
 import NextStepCard from '../../components/NextStepCard';
@@ -4082,40 +4082,20 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
     }
   };
 
-  const [payfastLoadingTier, setPayfastLoadingTier] = useState(null);
-  const [payfastError, setPayfastError] = useState(null);
+  // Upgrades are paid by EFT (PayFast was dropped in December 2026):
+  // picking a tier opens EftCheckout with its amount, and "I've paid" there
+  // sends Siya a payment report to confirm.
+  const [upgradeTier, setUpgradeTier] = useState(null);
 
-  // cycles is PayFast's own "stop billing after N payments" field - 0 (the
-  // default) means indefinite, billed until the member cancels. Only
-  // Permanent Access passes a real number here (tier.cycles = 12), so it's
-  // the one tier that pays itself off and stops.
-  const handlePayfastPay = async (planName, amount, isSubscription = true, cycles = 0) => {
-    setPayfastLoadingTier(planName);
-    setPayfastError(null);
-    try {
-      const checkoutUrl = await createPayfastCheckoutUrl({
-        itemName: `Hacking Hub - ${planName}`,
-        amount: amount,
-        subscriptionType: isSubscription ? 1 : 0,
-        frequency: 3, // monthly
-        cycles,
-      });
-      window.location.href = checkoutUrl;
-    } catch (err) {
-      setPayfastError(friendlyMemberErrorMessage(err));
-      setPayfastLoadingTier(null);
-    }
-  };
-
-  // Merch Store cart - kept as its own parallel state rather than reusing
-  // payfastLoadingTier/payfastError above: a membership upgrade and a merch
-  // checkout could plausibly be in flight or erroring independently, and
-  // sharing state would let one clobber the other's spinner/error.
+  // Merch Store cart, kept separate from the upgrade state above. Checking
+  // out places the order (Awaiting Payment) and shows EftCheckout with the
+  // order number as the reference; Siya marks it Paid once the EFT lands.
   const [merchCart, setMerchCart] = useState([]); // [{ productId, size, quantity }]
   const [merchSelectedSizes, setMerchSelectedSizes] = useState({}); // { [productId]: size }
   const [merchDeliveryArea, setMerchDeliveryArea] = useState('');
   const [merchDeliveryNotes, setMerchDeliveryNotes] = useState('');
   const [merchCheckoutLoading, setMerchCheckoutLoading] = useState(false);
+  const [merchPlacedOrder, setMerchPlacedOrder] = useState(null);
   const [merchError, setMerchError] = useState(null);
 
   const addToMerchCart = (productId) => {
@@ -4164,15 +4144,14 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
         deliveryArea,
         deliveryNotes: merchDeliveryNotes,
       });
-      const checkoutUrl = await createPayfastCheckoutUrl({
-        itemName: `Hacking Hub Merch Order #${order.id}`,
-        amount: merchCartTotal,
-        subscriptionType: 0,
-        merchOrderId: order.id,
-      });
-      window.location.href = checkoutUrl;
+      setMerchPlacedOrder(order);
+      setMerchCart([]);
+      setMerchDeliveryArea('');
+      setMerchDeliveryNotes('');
+      setMyMerchOrders((prev) => [order, ...prev]);
     } catch (err) {
       setMerchError(friendlyMemberErrorMessage(err));
+    } finally {
       setMerchCheckoutLoading(false);
     }
   };
@@ -4225,13 +4204,10 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
       priceDisplay: 'R 1,250.00',
       period: '/ month for 12 months',
       amount: 1250,
-      // PayFast cycle cap - the checkout actually stops billing after this
-      // many monthly payments (R1,250 x 12 = R15,000 total, from 2026-10-30;
-      // it was R1,000 x 10 before that), unlike the
-      // legacy tiers here, which bill indefinitely until the member cancels.
-      // Passed through handlePayfastPay -> createPayfastCheckoutUrl -> the
-      // payfast-checkout Edge Function's `cycles` field - PayFast itself
-      // stops the subscription, nothing in this app has to.
+      // Number of monthly payments (R1,250 x 12 = R15,000 total, from
+      // 2026-10-30; it was R1,000 x 10 before that). Shown in the EFT
+      // checkout; Siya sets the payment plan and total once the first
+      // payment is confirmed.
       cycles: 12,
       badgeClass: 'badge-success',
       badgeStyle: { background: 'rgba(192, 132, 252, 0.2)', color: 'var(--accent-purple)' },
@@ -4289,7 +4265,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
   // only when there's no payment on record yet, or the plan name doesn't
   // match one of the defined tiers (e.g. a one-off 'Custom Plan' or 'Maintenance Fee').
   // A PayFast-sourced row stores item_name verbatim (payfast-webhook's
-  // params.get('item_name')), and handlePayfastPay below always sends that
+  // params.get('item_name')), and the old PayFast checkout always sent that
   // as `Hacking Hub - ${tier.name}` - so myLastPayment.plan carries that
   // prefix for anything paid via PayFast, while an admin-recorded EFT
   // payment (RecordEftPaymentModal, MEMBERSHIP_TIERS) stores the bare tier
@@ -8959,16 +8935,16 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
             </div>
 
             <div className="glass-card">
-              <h3 style={{ marginBottom: '16px' }}>PayFast Security Guarantee</h3>
+              <h3 style={{ marginBottom: '16px' }}>How payments work</h3>
               <div style={{ padding: '16px', borderRadius: 'var(--border-radius-md)', background: 'rgba(var(--overlay-rgb), 0.02)', border: '1px solid var(--border-color)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <ShieldCheck size={28} color="var(--accent-cyan)" />
                 <div>
-                  <div style={{ fontWeight: 600 }}>100% Encrypted Payments</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Processed securely via PayFast SA</div>
+                  <div style={{ fontWeight: 600 }}>EFT straight to the business account</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Hacker Hub Pty Ltd, FNB. No debit orders, no card details.</div>
                 </div>
               </div>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Upgrades instantly unlock additional benefits upon PayFast ITN verification.
+                Pay on your payment day with your full name as the reference, then tap I've paid. Siya confirms it, usually within a couple of days.
               </p>
             </div>
           </div>
@@ -9025,7 +9001,7 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
               <h3 style={{ margin: 0 }}>Pay via EFT</h3>
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
-              Prefer a direct bank transfer over PayFast? Use these details, then let us know once it's paid.
+              All payments are by EFT. Use these details, then tap I've paid under My Payments so we can confirm it.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '16px' }}>
               <div>
@@ -9057,16 +9033,16 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
             </div>
           </div>
 
-          {/* Merch Store - real HH-branded products, a real once-off
-              PayFast checkout kept entirely separate from membership
-              revenue (see supabase/060_merch_orders.sql for why). */}
+          {/* Merch Store - real HH-branded products, paid by EFT and kept
+              entirely separate from membership revenue (see
+              supabase/060_merch_orders.sql for why). */}
           <div className="glass-card" style={{ marginBottom: '32px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
               <ShoppingBag size={20} color="var(--accent-cyan)" />
               <h3 style={{ margin: 0 }}>Merch Store</h3>
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '20px' }}>
-              Real HH-branded gear - add what you want to your cart, then check out securely via PayFast.
+              Real HH-branded gear - add what you want to your cart, place your order, then pay by EFT.
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
@@ -9165,13 +9141,23 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
                   onClick={handleMerchCheckout}
                   disabled={merchCheckoutLoading}
                 >
-                  {merchCheckoutLoading ? 'Redirecting to PayFast...' : <>Checkout - R {merchCartTotal} <ExternalLink size={14} /></>}
+                  {merchCheckoutLoading ? 'Placing your order...' : <>Place order - R {merchCartTotal}</>}
                 </button>
               </div>
             )}
 
             {merchError && (
               <p style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '12px' }}>{merchError}</p>
+            )}
+
+            {merchPlacedOrder && (
+              <EftCheckout
+                title={`Order #${merchPlacedOrder.id} placed - now pay by EFT`}
+                amount={merchPlacedOrder.totalAmount}
+                reference={`Merch ${merchPlacedOrder.id}`}
+                afterText="Your order shows as Awaiting Payment below until Siya sees the money in the bank, then it moves to Paid and gets sent out."
+                onClose={() => setMerchPlacedOrder(null)}
+              />
             )}
 
             {(loadingMyMerchOrders || myMerchOrders.length > 0) && (
@@ -9217,9 +9203,20 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
             )}
           </div>
 
-          <h3 style={{ marginBottom: '12px' }}>Your Plan & Upgrade Options</h3>
-          {payfastError && (
-            <p style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '16px' }}>{payfastError}</p>
+          <h3 id="upgrade-options" style={{ marginBottom: '12px' }}>Your Plan & Upgrade Options</h3>
+          {upgradeTier && (
+            <EftCheckout
+              title={`Upgrade to ${upgradeTier.name}`}
+              amount={upgradeTier.amount}
+              amountNote={upgradeTier.cycles
+                ? `for your first month. After that it's ${upgradeTier.priceDisplay.replace(/\s+/g, '')} on the same day each month, ${upgradeTier.cycles} payments in total`
+                : 'for your first month, then the same amount on the same day each month'}
+              reference={user?.user_metadata?.full_name || user?.email || ''}
+              afterText="Once Siya confirms your first payment, your plan switches over and your payment schedule shows under My Payments."
+              reportNote={`Upgrade to ${upgradeTier.name}`}
+              userEmail={user?.email}
+              onClose={() => setUpgradeTier(null)}
+            />
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '24px' }}>
             {upgradeTiers.map((tier) => {
@@ -9285,10 +9282,9 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
                       <button
                         className="btn btn-primary"
                         style={{ width: '100%', justifyContent: 'center', ...(tier.btnStyle || {}) }}
-                        disabled={payfastLoadingTier === tier.name}
-                        onClick={() => handlePayfastPay(tier.name, tier.amount, true, tier.cycles)}
+                        onClick={() => { setUpgradeTier(tier); window.scrollTo({ top: document.getElementById('upgrade-options')?.offsetTop ?? 0, behavior: 'smooth' }); }}
                       >
-                        {payfastLoadingTier === tier.name ? 'Redirecting to PayFast...' : <>Upgrade to {tier.name} <ExternalLink size={14} /></>}
+                        Upgrade to {tier.name}
                       </button>
                     )}
                   </div>

@@ -1,7 +1,7 @@
 // Merch Store (supabase/060_merch_orders.sql) - real HH-branded products,
-// paid for via a real once-off PayFast checkout (src/lib/payfast.js,
-// merchOrderId param) that's deliberately kept invisible to membership
-// revenue reporting - see that migration's own header comment for why.
+// paid by EFT with "Merch <order id>" as the reference (PayFast was dropped
+// in December 2026), and deliberately kept invisible to membership revenue
+// reporting - see that migration's own header comment for why.
 
 import { supabase } from './supabase';
 
@@ -37,8 +37,7 @@ function mapOrder(row) {
 
 /** Creates a member's own merch order (RLS locks status to 'Awaiting
  * Payment' and member_email to the caller's own session regardless of what
- * this sends). Call this BEFORE PayFast checkout - the returned order's id
- * gets passed as merchOrderId to createPayfastCheckoutUrl. */
+ * this sends). The member then pays by EFT and an admin marks it Paid. */
 export async function createMyMerchOrder({ memberEmail, memberName, items, totalAmount, deliveryArea, deliveryNotes }) {
   const { data, error } = await supabase
     .from('merch_orders')

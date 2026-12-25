@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Wallet, Copy, Check, Upload, CalendarClock, HandCoins, Clock3, CircleCheck, CircleX } from 'lucide-react';
 import { fetchMyPayments, reportMyPayment } from '../lib/myPaymentsData';
 import { friendlyErrorMessage } from '../lib/errorMessages';
+import { BANK_DETAILS as BANK } from '../lib/bankDetails';
 
 // My Payments (122_my_payments.sql), at the top of My Subscription: the
 // member's package, what's paid and left, the next payment and whether it's
@@ -15,13 +16,6 @@ const daysUntil = (iso) => Math.round((new Date(`${iso}T12:00:00`) - new Date(`$
 const ordinal = (d) => { const s = ['th', 'st', 'nd', 'rd']; const v = d % 100; return d + (s[(v - 20) % 10] || s[v] || s[0]); };
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-const BANK = [
-  ['Bank', 'FNB / RMB'],
-  ['Account holder', 'Hacker Hub Pty Ltd'],
-  ['Account type', 'Gold Business Account'],
-  ['Account number', '63200814803'],
-  ['Branch code', '250655'],
-];
 
 function CopyButton({ value, label }) {
   const [done, setDone] = useState(false);
@@ -74,9 +68,6 @@ export default function MyPayments({ user, isMockSession = false, onStrugglingTo
     finish = d.toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
   }
   const schedule = plan ? (plan.frequency === 'weekly' ? `every ${WEEKDAYS[plan.paymentDay - 1]}` : `on the ${ordinal(plan.paymentDay)} of each month`) : '';
-  const nextPayfast = !plan && data.lastPayfast && daysUntil(data.lastPayfast.date) >= -45
-    ? (() => { const d = new Date(`${data.lastPayfast.date}T12:00:00`); d.setDate(d.getDate() + 30); return d.toLocaleDateString('en-CA'); })()
-    : null;
 
   let status = null;
   if (plan && !paidOff) {
@@ -140,9 +131,6 @@ export default function MyPayments({ user, isMockSession = false, onStrugglingTo
             <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>{rand(plan.amountDue)}</div>
             <div style={{ ...label, marginTop: 2 }}>{plan.overdue ? `Was due ${fmt(plan.missedDue, { day: 'numeric', month: 'long' })}` : `Due ${fmt(plan.nextDue, { weekday: 'long', day: 'numeric', month: 'long' })}`} · {rand(plan.amount)} {schedule}</div>
           </div>
-        )}
-        {nextPayfast && (
-          <div style={tile}><div style={label}>Next automatic PayFast payment</div><div style={{ fontSize: '1.1rem', fontWeight: 800 }}>Around {fmt(nextPayfast, { day: 'numeric', month: 'long' })}</div><div style={{ ...label, marginTop: 2 }}>Last one: {rand(data.lastPayfast.amount)} on {fmt(data.lastPayfast.date, { day: 'numeric', month: 'long' })}</div></div>
         )}
       </div>
       {hasTotal && (

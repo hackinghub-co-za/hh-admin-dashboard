@@ -5769,7 +5769,7 @@ Pick new people to present next Sunday`;
         <div>
           <div style={{ marginBottom: '32px' }}>
             <h1 style={{ fontSize: '2rem', marginBottom: '8px' }}>Merch Orders</h1>
-            <p>Real orders, paid for via a real PayFast checkout - kept out of membership revenue entirely (see supabase/060_merch_orders.sql). The initial Paid/Needs Review status is set server-side, from the payment itself - below you can only set fulfillment status, or manually resolve a Needs Review order after reconciling it by hand.</p>
+            <p>Real orders, paid by EFT with "Merch" plus the order number as the reference - kept out of membership revenue entirely (see supabase/060_merch_orders.sql). Mark an order Paid once its EFT is in the bank, then Fulfilled once it's sent.</p>
           </div>
 
           {merchOrdersError && (
@@ -5832,6 +5832,16 @@ Pick new people to present next Sunday`;
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
                         <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px' }} onClick={() => handleUpdateMerchOrderStatus(order, 'Fulfilled')}>
                           Mark Fulfilled
+                        </button>
+                        <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px', color: 'var(--danger)' }} onClick={() => handleUpdateMerchOrderStatus(order, 'Cancelled')}>
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                    {order.status === 'Awaiting Payment' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                        <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px' }} onClick={() => { if (window.confirm(`Mark order #${order.id} Paid? Only do this once R${order.totalAmount} with reference "Merch ${order.id}" is in the bank.`)) handleUpdateMerchOrderStatus(order, 'Paid'); }}>
+                          Mark Paid
                         </button>
                         <button className="btn btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 12px', color: 'var(--danger)' }} onClick={() => handleUpdateMerchOrderStatus(order, 'Cancelled')}>
                           Cancel
