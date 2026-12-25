@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, Check, Play, MessageCircle, CalendarCheck, Users } from 'lucide-react';
 import logo from '../assets/hacking-hub-logo-sm.png';
+import siyaPhoto from '../assets/mentor-siya.jpg';
 import { GENDERS, LOCATIONS, AGES, QUALIFICATION_LEVELS, QUALIFICATION_STUDY_YEARS } from '../lib/memberOptions';
 import { SCREENS, INTRO_SCREENS, GOALS, WORK_OPTIONS, HOURS, USUAL_HOURS, emptyAnswers, screenReady, isStudying, progressFor } from '../lib/firstRunOnboarding';
 import { fetchMyProfileGate, saveMyProfileGate } from '../lib/profileGateData';
@@ -63,6 +64,15 @@ function Art({ screen }) {
         <rect x="96" y="160" width="172" height="70" rx="22" fill="var(--accent-cyan)" /><path d="M240 230l8 26-30-26" fill="var(--accent-cyan)" />
         <rect x="118" y="182" width="104" height="10" rx="5" fill="#12132b" opacity=".8" /><rect x="118" y="202" width="64" height="10" rx="5" fill="#12132b" opacity=".5" />
       </svg>
+    );
+  }
+  if (screen === 'coaches') {
+    // The founder's photo. Add the other mentors here once their headshots are in.
+    return (
+      <figure className="onb-coach">
+        <img src={siyaPhoto} alt="Siya Gladile" width="180" height="180" />
+        <figcaption><b>Siya Gladile</b><span>Founder · DevSecOps engineer</span></figcaption>
+      </figure>
     );
   }
   return (

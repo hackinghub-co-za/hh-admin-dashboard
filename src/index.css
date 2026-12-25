@@ -551,6 +551,10 @@ p {
 .onb-error { font-size: 14px; line-height: 1.45; color: #fca5a5; display: flex; flex-direction: column; gap: 6px; }
 .onb-error button { align-self: flex-start; background: none; border: 0; padding: 0; color: #f3f4f6; text-decoration: underline; font: inherit; cursor: pointer; }
 .onb-phone button:focus-visible, .onb-phone input:focus-visible, .onb-phone select:focus-visible { outline: 3px solid #5ee37a; outline-offset: 3px; }
+.onb-coach { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.onb-coach img { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; border: 4px solid #5ee37a; box-shadow: 0 0 0 10px rgba(94,227,122,0.15), 0 16px 40px rgba(0,0,0,0.35); }
+.onb-coach b { display: block; font-size: 17px; }
+.onb-coach span { display: block; font-size: 14px; color: #9ca3af; }
 /* Laptop layout: a wide card with the step list on the left and the
    questions on the right. Under 860px it goes back to the phone-sized card. */
 .onb-stage { padding: 24px; }
