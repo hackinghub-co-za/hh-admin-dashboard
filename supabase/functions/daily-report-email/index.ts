@@ -132,15 +132,18 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
     needs.push({ main: `${plural(pendingRefs.length, 'referral')} still pending`, sub: esc(pendingRefs.map((x) => `${x.name} (from ${x.by}, ${plural(Number(x.days), 'day')})`).join('; ')), tag: chip('Follow up', pendingRefs.some((x) => Number(x.days) > 7) ? 'red' : 'amber') });
   }
   if (Number(r.referrals_joined_unpaid)) needs.push({ main: `${plural(r.referrals_joined_unpaid, 'referral reward')} to pay out`, sub: 'Set to Reward Paid Out once paid', tag: chip('Pay', 'amber') });
-  // Payment plans: due in the next 3 days, then late ones (076_expected_total_payment.sql).
+  // Payment plans: due in the next 7 days, then late ones (076_expected_total_payment.sql).
+  // One line each here; the member-by-member list is in the Payments due section.
   const dueSoon: Report[] = r.plans_due_soon || [];
+  const dueTotal = dueSoon.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+  const dueToday = dueSoon.filter((x) => Number(x.days) === 0);
   if (dueSoon.length) {
-    const total = dueSoon.reduce((acc, x) => acc + Number(x.amount || 0), 0);
-    needs.push({ main: `${plural(dueSoon.length, 'plan payment')} due in the next 3 days (R${total.toLocaleString('en-ZA')})`, sub: esc(dueSoon.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')} ${Number(x.days) === 0 ? 'today' : `in ${plural(Number(x.days), 'day')}`}`).join('; ')), tag: chip('Due soon', 'blue') });
+    needs.push({ main: `${plural(dueSoon.length, 'payment')} due in the next 7 days (${rand(dueTotal)})`, sub: dueToday.length ? `${esc(dueToday.map((x) => x.name).join(', '))} due today. Full list under Payments due` : 'Full list under Payments due', tag: chip('Due soon', 'blue') });
   }
   const latePlans: Report[] = r.plans_overdue || [];
+  const lateTotal = latePlans.reduce((acc, x) => acc + Number(x.amount || 0), 0);
   if (latePlans.length) {
-    needs.push({ main: `${plural(latePlans.length, 'plan payment')} late`, sub: esc(latePlans.map((x) => `${x.name}: R${Number(x.amount).toLocaleString('en-ZA')}, ${plural(Number(x.days), 'day')} late${x.paused ? ', access paused' : ''}`).join('; ')) + '. Record payments with Record EFT; PayFast ones come in by themselves', tag: chip('Chase', 'red') });
+    needs.push({ main: `${plural(latePlans.length, 'payment')} late (${rand(lateTotal)})`, sub: 'Full list under Payments due. Record each one with Record EFT once it is in the bank', tag: chip('Chase', 'red') });
   }
   // "I've paid" reports (122_my_payments.sql): check the bank, then confirm on Finances.
   const paidReports: Report[] = r.payment_reports_pending || [];
@@ -160,6 +163,21 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
   }
   if (Number(r.one_on_ones_overdue)) needs.push({ main: `${plural(r.one_on_ones_overdue, 'member')} overdue for a one-on-one (30+ days)`, tag: chip('Overdue', 'amber') });
   if (Number(r.merch_to_fulfil)) needs.push({ main: `${plural(r.merch_to_fulfil, 'merch order')} to fulfil`, tag: chip('Fulfil', 'blue') });
+
+  // ---- Payments due ----
+  const dueLabel = (x: Report) => Number(x.days) === 0 ? 'Today' : Number(x.days) === 1 ? 'Tomorrow' : dayFmt(x.due, { weekday: 'short', day: 'numeric', month: 'short' });
+  const payRow = (name: string, sub: string, amount: number, late = false) => `
+        <tr><td style="padding:7px 0;border-bottom:1px solid ${C.line};font-size:14px;">${esc(name)}<div style="font-size:12px;color:${late ? C.red : C.ink3};">${sub}</div></td>
+        <td style="padding:7px 0;border-bottom:1px solid ${C.line};text-align:right;font-family:Menlo,Consolas,monospace;font-size:14px;white-space:nowrap;">${rand(amount)}</td></tr>`;
+  const payTableOf = (inner: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;color:${C.ink};">${inner}</table>`;
+  const paymentsDue = (latePlans.length
+      ? `<p style="margin:0 0 4px;font-size:13px;font-weight:700;color:${C.red};">Late: ${plural(latePlans.length, 'payment')}, ${rand(lateTotal)}</p>`
+        + payTableOf(latePlans.map((x) => payRow(x.name, `Was due ${esc(dayFmt(x.due, { day: 'numeric', month: 'short' }))} · ${plural(Number(x.days), 'day')} late${x.paused ? ' · access paused' : ''}`, Number(x.amount), true)).join(''))
+      : '')
+    + (dueSoon.length
+      ? `<p style="margin:${latePlans.length ? '14px' : '0'} 0 4px;font-size:13px;font-weight:700;color:${C.ink};">Next 7 days: ${plural(dueSoon.length, 'payment')}, ${rand(dueTotal)}</p>`
+        + payTableOf(dueSoon.map((x) => payRow(x.name, `${esc(dueLabel(x))}${x.frequency === 'weekly' ? ' · weekly' : ''}`, Number(x.amount))).join(''))
+      : `<p style="font-size:13px;color:${C.ink3};margin:${latePlans.length ? '14px' : '0'} 0 0;">Nothing due in the next 7 days.</p>`);
 
   // ---- Members ----
   const memberTiles = tiles([
@@ -225,6 +243,7 @@ function buildEmail(r: Report, weekly: Row | null = null, followUps: Row[] = [])
       { big: rand(money.month_total), label: `Received in ${dayFmt(day, { month: 'long' })}` },
       { big: rand(money.owed_total), label: `Owed by ${money.owed_members}` },
     ]) + payTable)}
+    ${section('Payments due', paymentsDue)}
     ${section('Sales pipeline', moves.length ? rows(moves.map((m) => ({ main: esc(m.name), sub: m.new ? 'New lead' : 'Moved', tag: esc(m.phase) }))) : `<p style="font-size:13px;color:${C.ink3};margin:0;">No pipeline changes.</p>`)}
     ${section('What staff did', staffLines.length ? rows(staffLines) : `<p style="font-size:13px;color:${C.ink3};margin:0;">No staff activity recorded.</p>`)}
 
