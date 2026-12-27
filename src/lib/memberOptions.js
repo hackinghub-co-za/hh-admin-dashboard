@@ -292,7 +292,6 @@ export const ROADMAP_ITEM_LINKS = {
   // GRC specialization (SPECIALIZATION_CATALOGS.GRC below)
   'ISO/IEC 27001 Foundation': 'https://www.iso.org/standard/27001',
   'NIST Cybersecurity Framework (CSF)': 'https://www.nist.gov/cyberframework',
-  'ISC2 Certified in Cybersecurity (CC)': 'https://www.isc2.org/certifications/cc',
   'ISC2 CGRC': 'https://www.isc2.org/certifications/cgrc',
   'ISACA CRISC': 'https://www.isaca.org/credentialing/crisc',
   'ISACA IT Risk Fundamentals': 'https://www.isaca.org/credentialing/it-risk-fundamentals-certificate',
@@ -384,7 +383,6 @@ export const ROADMAP_ITEM_DESCRIPTIONS = {
   // Specialization - GRC
   'ISO/IEC 27001 Foundation': 'Information Security Management Systems',
   'NIST Cybersecurity Framework (CSF)': "The US Government's Risk Framework",
-  'ISC2 Certified in Cybersecurity (CC)': 'Entry-Level ISC2 Cybersecurity Certification',
   'ISC2 CGRC': 'Full Professional GRC Certification',
   'ISACA CRISC': 'Risk Management for IT Systems',
   'ISACA IT Risk Fundamentals': 'Entry-Level IT Risk Certificate',
@@ -643,7 +641,7 @@ export const ROADMAP_ITEM_INFO = {
   },
   'ISACA IT Risk Fundamentals': {
     teaches: "The foundational principles of IT risk management - identifying, assessing, and responding to risk - as a genuinely entry-level certificate, no prior experience required.",
-    journey: "This is the accessible on-ramp to CRISC - real ISACA content at a fraction of the cost and difficulty, which makes it a smart first step into risk management specifically before committing to the full certification.",
+    journey: "This is the accessible on-ramp to CRISC - real ISACA content at a fraction of the cost and difficulty, and the first step on the GRC track, before committing to the full certification.",
   },
   'POPIA/GDPR Practitioner': {
     teaches: "The practical requirements of South Africa's POPIA and the EU's GDPR - two of the most consequential data protection laws in the world - and how organizations actually stay compliant with them.",
@@ -808,10 +806,6 @@ export const ROADMAP_ITEM_INFO = {
   },
   // ---- Added with the SOC -> Cybersecurity Analyst move and the track
   // updates of 2026-10-26 ----
-  'ISC2 Certified in Cybersecurity (CC)': {
-    teaches: "The core ideas of cybersecurity in five areas - security principles, business continuity and incident response, access control concepts, network security, and security operations - tested by a multiple-choice exam. It asks for no work experience.",
-    journey: "The first step on the GRC track. It teaches the vocabulary that ISO 27001 and the risk exams assume you already know, and it is a recognised ISC2 credential from day one.",
-  },
   'KodeKloud 100 Days of Cloud': {
     teaches: "A free, daily set of hands-on cloud tasks you do in a real environment in your browser, so the services you read about for the exams are ones you have actually used.",
     journey: "Six exams with no practice makes a paper-certified engineer. This is the hands-on side of the Cloud Security track, and it runs alongside the exams, not after them.",
@@ -912,12 +906,12 @@ export const SPECIALIZATION_CATALOGS = {
   GRC: {
     category: 'GRC',
     // ISC2 CGRC and ISACA CRISC moved to ADVANCED_CATALOGS and ITIL 4
-    // Foundation was dropped (2026-10-26).
+    // Foundation was dropped (2026-10-26). ISC2 CC was dropped and ISACA IT
+    // Risk Fundamentals became the first step (2026-12-27).
     items: [
-      { title: 'ISC2 Certified in Cybersecurity (CC)', defaultDetail: '' },
+      { title: 'ISACA IT Risk Fundamentals', defaultDetail: '' },
       { title: 'ISO/IEC 27001 Foundation', defaultDetail: '' },
       { title: 'NIST Cybersecurity Framework (CSF)', defaultDetail: '' },
-      { title: 'ISACA IT Risk Fundamentals', defaultDetail: '' },
       { title: 'POPIA/GDPR Practitioner', defaultDetail: '' },
     ],
   },

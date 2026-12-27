@@ -37,7 +37,6 @@ export const CERT_STUDY_WEEKS = {
   'ISO/IEC 27001 Foundation': FOUNDATION,
   'ISACA IT Risk Fundamentals': FOUNDATION,
   'POPIA/GDPR Practitioner': FOUNDATION,
-  'ISC2 Certified in Cybersecurity (CC)': FOUNDATION,
   'SC-300': ASSOCIATE,
   'Okta Certified Professional': ASSOCIATE,
   'CyberArk Defender': ASSOCIATE,
