@@ -226,6 +226,11 @@ REVOKE EXECUTE ON FUNCTION public.set_eft_payment_plan(TEXT, INTEGER, NUMERIC, D
 -- after starts_on) has passed with no completed payment, EFT or PayFast,
 -- from 5 days before it onwards (3 days for weekly plans; refunds, which
 -- are negative, don't count).
+-- Early payments count toward the next due date: whatever was paid since the
+-- previous due date's window opened (or since the plan started), beyond what
+-- that previous due date needed, comes off the next amount due. For example,
+-- R1,500 paid on 25 Dec towards a R2,500 plan due on the 1st leaves R1,000
+-- due on 1 Jan.
 -- Plans for members who have left, or who have paid their expected total in
 -- full, aren't listed. Internal: get_upcoming_eft_payments() (admins) and
 -- get_eft_reminders_due() (the reminder cron) read it.
@@ -269,13 +274,31 @@ AS $$
     FROM base b
   ),
   flagged AS (
-    SELECT d.*, (d.prv >= d.since AND (d.paid IS NULL OR d.paid < d.prv - d.grace)) AS late FROM dated d
+    SELECT d.*, (d.prv >= d.since AND (d.paid IS NULL OR d.paid < d.prv - d.grace)) AS late,
+           -- where payments towards the previous and next due dates start
+           CASE WHEN d.prv >= d.since THEN d.prv - d.grace ELSE d.since END AS win
+    FROM dated d
+  ),
+  credited AS (
+    SELECT f.*,
+           -- paid since win, beyond what the previous due date needed, up to one full payment
+           LEAST(f.amt, GREATEST(0,
+             COALESCE((SELECT sum(x.a) FROM (
+                SELECT e.amount AS a, (e.date AT TIME ZONE 'Africa/Johannesburg')::date AS d FROM public.eft_payments e
+                WHERE lower(e.email) = f.em AND e.status = 'COMPLETE' AND e.amount > 0
+                  AND e.plan IS DISTINCT FROM 'Deposit'
+                UNION ALL
+                SELECT p.amount, (p.paid_at AT TIME ZONE 'Africa/Johannesburg')::date FROM public.payfast_transactions p
+                WHERE lower(p.email) = f.em AND p.payment_status = 'COMPLETE' AND p.amount > 0) x
+              WHERE x.d BETWEEN f.win AND p_today), 0)
+             - CASE WHEN f.prv >= f.since THEN f.amt ELSE 0 END)) AS credit
+    FROM flagged f
   )
   SELECT f.em, f.nm, f.pday, f.amt, f.since, f.total, f.owed,
-         CASE WHEN f.total IS NOT NULL THEN LEAST(f.amt, f.owed) ELSE f.amt END,
+         CASE WHEN f.total IS NOT NULL THEN LEAST(f.amt - f.credit, f.owed) ELSE f.amt - f.credit END,
          CASE WHEN f.total IS NOT NULL THEN ceil(f.owed / f.amt)::int END,
          f.nxt, f.paid, f.late, CASE WHEN f.late THEN f.prv END, f.nt, f.freq
-  FROM flagged f
+  FROM credited f
   WHERE f.total IS NULL OR f.owed > 0
   ORDER BY f.late DESC, f.nxt, f.nm;
 $$;
