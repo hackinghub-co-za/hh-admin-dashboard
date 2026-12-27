@@ -37,16 +37,19 @@ describe('hasRoom', () => {
 });
 
 describe('handover', () => {
-  it('is 2 months after the assignment date', () => {
-    const h = handover('2026-12-01T00:00:00Z', new Date('2027-01-15T00:00:00Z'));
+  it('is 2 months after joining', () => {
+    const h = handover('2026-12-01', '2026-12-01T00:00:00Z', new Date('2027-01-15T00:00:00Z'));
     expect(h.date.getMonth()).toBe(1);
     expect(h.ready).toBe(false);
   });
   it('is ready once 2 months have passed', () => {
-    expect(handover('2026-10-01T00:00:00Z', new Date('2026-12-27T00:00:00Z')).ready).toBe(true);
+    expect(handover('2026-10-01', '2026-10-01T00:00:00Z', new Date('2026-12-27T00:00:00Z')).ready).toBe(true);
   });
-  it('is null without a date', () => {
-    expect(handover(null)).toBeNull();
+  it('has no date for a long-standing member taken on later', () => {
+    expect(handover('2026-08-30', '2026-12-25T00:00:00Z')).toBeNull();
+  });
+  it('is null without a join date', () => {
+    expect(handover('', '2026-12-25T00:00:00Z')).toBeNull();
     expect(handover('not a date')).toBeNull();
   });
 });

@@ -40,7 +40,7 @@ export default function MentorAssignments({ members, userEmail, isMockSession = 
   // When each of the founder's members finishes their first months with the founder.
   const founderHandover = (m) => {
     const row = rows.find((r) => r.mentorEmail.toLowerCase() === FOUNDER_EMAIL && r.menteeEmail.toLowerCase() === m.email.toLowerCase());
-    return handover(row?.addedAt);
+    return handover(m.profile?.manualStartDate || m.profile?.onboardedAt, row?.addedAt);
   };
   const shortDate = (d) => d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
   const assignedCount = members.length - unassigned.length;

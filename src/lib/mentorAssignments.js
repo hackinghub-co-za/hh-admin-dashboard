@@ -47,13 +47,16 @@ export const FOUNDER_MONTHS = 2;
 
 /**
  * When a member with the founder can be handed over: FOUNDER_MONTHS after
- * they were assigned (their join date for new members). Returns
- * { date, ready } or null when there's no assignment date.
+ * they joined. Only for members who came to the founder during those first
+ * months; a long-standing member the founder took on later has no hand-over
+ * date (null). Returns { date, ready } or null.
  */
-export function handover(addedAt, today = new Date()) {
-  if (!addedAt) return null;
-  const date = new Date(addedAt);
+export function handover(joinedOn, addedAt, today = new Date()) {
+  if (!joinedOn) return null;
+  const date = new Date(joinedOn);
   if (Number.isNaN(date.getTime())) return null;
   date.setMonth(date.getMonth() + FOUNDER_MONTHS);
+  const added = addedAt ? new Date(addedAt) : null;
+  if (added && !Number.isNaN(added.getTime()) && added > date) return null;
   return { date, ready: today >= date };
 }
