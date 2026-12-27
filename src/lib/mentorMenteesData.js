@@ -39,7 +39,7 @@ export async function removeMentee(mentorEmail, menteeEmail) {
 
 /** Admin: every mentor-member assignment, for the Mentor assignments card. */
 export async function fetchAllMentorMentees() {
-  const { data, error } = await supabase.from('mentor_mentees').select('mentor_email, mentee_email');
+  const { data, error } = await supabase.from('mentor_mentees').select('mentor_email, mentee_email, added_at');
   if (error) throw error;
-  return (data || []).map((row) => ({ mentorEmail: row.mentor_email, menteeEmail: row.mentee_email }));
+  return (data || []).map((row) => ({ mentorEmail: row.mentor_email, menteeEmail: row.mentee_email, addedAt: row.added_at }));
 }

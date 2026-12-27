@@ -1,6 +1,8 @@
 // Mentor assignments (080_mentor_mentees.sql): which active member each
 // mentor looks after, and how many each mentor can take. A member has one
-// mentor; assigning them to another moves them.
+// mentor; assigning them to another moves them. New members start with the
+// founder for their first FOUNDER_MONTHS months (assigned automatically by
+// a trigger in 080), then get handed over to another mentor.
 
 export const MENTORS = [
   { email: 'siya@hackinghub.co.za', name: 'Siya', role: 'Founder', cap: 20 },
@@ -38,4 +40,20 @@ export function groupAssignments(rows, members) {
 export function hasRoom(mentorEmail, byMentor) {
   const mentor = MENTORS.find((m) => m.email === mentorEmail);
   return !!mentor && (byMentor[mentorEmail]?.length || 0) < mentor.cap;
+}
+
+export const FOUNDER_EMAIL = 'siya@hackinghub.co.za';
+export const FOUNDER_MONTHS = 2;
+
+/**
+ * When a member with the founder can be handed over: FOUNDER_MONTHS after
+ * they were assigned (their join date for new members). Returns
+ * { date, ready } or null when there's no assignment date.
+ */
+export function handover(addedAt, today = new Date()) {
+  if (!addedAt) return null;
+  const date = new Date(addedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  date.setMonth(date.getMonth() + FOUNDER_MONTHS);
+  return { date, ready: today >= date };
 }

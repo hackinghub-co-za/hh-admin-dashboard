@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MENTORS, groupAssignments, hasRoom } from './mentorAssignments';
+import { MENTORS, groupAssignments, hasRoom, handover } from './mentorAssignments';
 
 const [siya, tshepo, nonhlanhla] = MENTORS.map((m) => m.email);
 const member = (email) => ({ email, member: email });
@@ -33,5 +33,20 @@ describe('hasRoom', () => {
     expect(hasRoom(nonhlanhla, { [nonhlanhla]: [member('a'), member('b')] })).toBe(false);
     expect(hasRoom(nonhlanhla, { [nonhlanhla]: [member('a')] })).toBe(true);
     expect(hasRoom('nobody@x.com', {})).toBe(false);
+  });
+});
+
+describe('handover', () => {
+  it('is 2 months after the assignment date', () => {
+    const h = handover('2026-12-01T00:00:00Z', new Date('2027-01-15T00:00:00Z'));
+    expect(h.date.getMonth()).toBe(1);
+    expect(h.ready).toBe(false);
+  });
+  it('is ready once 2 months have passed', () => {
+    expect(handover('2026-10-01T00:00:00Z', new Date('2026-12-27T00:00:00Z')).ready).toBe(true);
+  });
+  it('is null without a date', () => {
+    expect(handover(null)).toBeNull();
+    expect(handover('not a date')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Users, X } from 'lucide-react';
-import { MENTORS, groupAssignments, hasRoom } from '../lib/mentorAssignments';
+import { MENTORS, FOUNDER_EMAIL, FOUNDER_MONTHS, groupAssignments, hasRoom, handover } from '../lib/mentorAssignments';
 import { fetchAllMentorMentees, addMentee, removeMentee } from '../lib/mentorMenteesData';
 import { friendlyErrorMessage } from '../lib/errorMessages';
 
@@ -37,6 +37,12 @@ export default function MentorAssignments({ members, userEmail, isMockSession = 
   }, [isMockSession]);
 
   const { byMentor, unassigned, mentorOf } = groupAssignments(rows, members);
+  // When each of the founder's members finishes their first months with the founder.
+  const founderHandover = (m) => {
+    const row = rows.find((r) => r.mentorEmail.toLowerCase() === FOUNDER_EMAIL && r.menteeEmail.toLowerCase() === m.email.toLowerCase());
+    return handover(row?.addedAt);
+  };
+  const shortDate = (d) => d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
   const assignedCount = members.length - unassigned.length;
 
   // One mentor per member: clear any existing assignment, then add the new one.
@@ -48,7 +54,7 @@ export default function MentorAssignments({ members, userEmail, isMockSession = 
       const current = rows.filter((r) => r.menteeEmail.toLowerCase() === email);
       for (const r of current) if (!isMockSession) await removeMentee(r.mentorEmail, email);
       if (mentorEmail && !isMockSession) await addMentee(mentorEmail, email, userEmail);
-      setRows((prev) => [...prev.filter((r) => r.menteeEmail.toLowerCase() !== email), ...(mentorEmail ? [{ mentorEmail, menteeEmail: email }] : [])]);
+      setRows((prev) => [...prev.filter((r) => r.menteeEmail.toLowerCase() !== email), ...(mentorEmail ? [{ mentorEmail, menteeEmail: email, addedAt: new Date().toISOString() }] : [])]);
     } catch (err) {
       setError(friendlyErrorMessage(err));
     } finally {
@@ -86,7 +92,7 @@ export default function MentorAssignments({ members, userEmail, isMockSession = 
         <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><Users size={20} color="var(--accent-cyan)" /> Mentor assignments</h3>
         <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{loading ? 'Loading…' : `${assignedCount} of ${members.length} active members have a mentor`}</span>
       </div>
-      <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0 0 18px' }}>Each member has one mentor. A mentor sees their own members’ roadmaps and exam bookings.</p>
+      <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0 0 18px' }}>Each member has one mentor. A mentor sees their own members’ roadmaps and exam bookings. New members start with Siya automatically for their first {FOUNDER_MONTHS} months, then move to another mentor.</p>
       {error && <p style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '12px' }}>{error}</p>}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '24px' }}>
@@ -114,7 +120,16 @@ export default function MentorAssignments({ members, userEmail, isMockSession = 
                   {list.map((m) => (
                     <li key={m.email} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', minWidth: 0 }}>
                       <Face m={m} size={28} />
-                      <span style={{ flex: 1, minWidth: 0, display: 'flex' }}>{nameButton(m)}</span>
+                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                        {nameButton(m)}
+                        {t.email === FOUNDER_EMAIL && (() => {
+                          const h = founderHandover(m);
+                          if (!h) return null;
+                          return h.ready
+                            ? <span style={{ fontSize: '0.72rem', color: 'var(--warning)', fontWeight: 600 }}>Ready to hand over</span>
+                            : <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>With you until {shortDate(h.date)}</span>;
+                        })()}
+                      </span>
                       {picker(m, t.email)}
                       <button type="button" aria-label={`Unassign ${m.member}`} title="Unassign" disabled={busy === m.email.toLowerCase()} onClick={() => assign(m, null)} style={{ background: 'none', border: 0, color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', padding: 4 }}><X size={15} /></button>
                     </li>

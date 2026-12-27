@@ -203,3 +203,37 @@ END;
 $$;
 GRANT EXECUTE ON FUNCTION public.get_linkedin_engagement_overview() TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.get_linkedin_engagement_overview() FROM PUBLIC, anon;
+
+-- =========================================================================
+-- New members start with the founder (2026-12-27). Every new member is
+-- assigned to siya@hackinghub.co.za as their mentor when they join, and
+-- stays with the founder for their first 2 months before being handed over
+-- to another mentor on the Members tab (the Mentor assignments card shows
+-- when each one is ready). Staff accounts (any role other than member) are
+-- left out. A member who rejoins after leaving starts with the founder
+-- again. Never moves someone who already has a mentor.
+-- =========================================================================
+CREATE OR REPLACE FUNCTION public.assign_founder_mentor_on_join()
+RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  IF NEW.status IS DISTINCT FROM 'Left'
+     AND (TG_OP = 'INSERT' OR OLD.status = 'Left')
+     AND lower(NEW.email) <> 'siya@hackinghub.co.za'
+     AND NOT EXISTS (SELECT 1 FROM public.profiles p
+                     WHERE lower(p.email) = lower(NEW.email) AND COALESCE(p.role, 'member') <> 'member')
+     AND NOT EXISTS (SELECT 1 FROM public.mentor_mentees mm WHERE mm.mentee_email = lower(NEW.email)) THEN
+    INSERT INTO public.mentor_mentees (mentor_email, mentee_email, added_by)
+    VALUES ('siya@hackinghub.co.za', lower(NEW.email), 'auto: new member')
+    ON CONFLICT (mentor_email, mentee_email) DO NOTHING;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.assign_founder_mentor_on_join() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS assign_founder_mentor_on_join ON public.member_profiles;
+CREATE TRIGGER assign_founder_mentor_on_join
+  AFTER INSERT OR UPDATE OF status ON public.member_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.assign_founder_mentor_on_join();
