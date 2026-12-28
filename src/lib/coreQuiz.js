@@ -49,8 +49,8 @@ export function staffQuizStatus(row) {
 // The order topics appear in on the member's breakdown (same as the quiz quotas).
 export const CORE_QUIZ_TOPICS = [
   'Networking', 'Linux, Windows and Active Directory', 'Web and how attacks work', 'Cryptography',
-  'Threats, architecture, operations, governance', 'Cloud concepts and Azure',
-  'Identity, security and compliance', 'AI security',
+  'Threats, architecture and operations', 'Cloud concepts and Azure',
+  'Identity and Microsoft security', 'Governance, risk and compliance', 'AI security',
 ];
 
 /** An attempt's per-topic score as whole percentages, in the standard topic order. */

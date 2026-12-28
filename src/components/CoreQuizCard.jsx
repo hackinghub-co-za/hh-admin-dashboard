@@ -19,7 +19,7 @@ const MOCK_QUESTIONS = [
   { topic: 'Cloud concepts and Azure', question: 'Demo question: Microsoft 365 is an example of which cloud model?', options: ['IaaS', 'PaaS', 'SaaS', 'On-premises'] },
 ];
 
-const MOCK_TOPICS = { Networking: [3, 4], 'Linux, Windows and Active Directory': [3, 4], 'Web and how attacks work': [2, 3], Cryptography: [0, 2], 'Threats, architecture, operations, governance': [5, 7], 'Cloud concepts and Azure': [1, 3], 'Identity, security and compliance': [2, 4], 'AI security': [2, 3] };
+const MOCK_TOPICS = { Networking: [2, 3], 'Linux, Windows and Active Directory': [3, 4], 'Web and how attacks work': [2, 3], Cryptography: [0, 2], 'Threats, architecture and operations': [4, 5], 'Cloud concepts and Azure': [1, 3], 'Identity and Microsoft security': [2, 3], 'Governance, risk and compliance': [2, 4], 'AI security': [2, 3] };
 
 // Percentage per topic, as bars. Weak topics (under 70%) show in amber.
 function Breakdown({ topics }) {

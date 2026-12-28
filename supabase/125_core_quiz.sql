@@ -64,9 +64,9 @@ ALTER TABLE public.member_profiles ADD COLUMN IF NOT EXISTS core_quiz_extra_atte
 -- Questions per topic in every attempt (30 in all).
 CREATE OR REPLACE FUNCTION public._core_quiz_quotas()
 RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
-  SELECT '{"Networking": 4, "Linux, Windows and Active Directory": 4, "Web and how attacks work": 3,
-           "Cryptography": 2, "Threats, architecture, operations, governance": 7,
-           "Cloud concepts and Azure": 3, "Identity, security and compliance": 4, "AI security": 3}'::jsonb;
+  SELECT '{"Networking": 3, "Linux, Windows and Active Directory": 4, "Web and how attacks work": 3,
+           "Cryptography": 2, "Threats, architecture and operations": 5, "Cloud concepts and Azure": 3,
+           "Identity and Microsoft security": 3, "Governance, risk and compliance": 4, "AI security": 3}'::jsonb;
 $$;
 
 -- Grades one attempt from its saved answers. Unanswered questions are wrong.
