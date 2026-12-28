@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { fetchPastCalendarEvents, fetchCalendarEvents } from '../../lib/googleCalendar';
 import CertDetailsModal from '../../components/CertDetailsModal';
 import MemberProfileModal from '../../components/MemberProfileModal';
@@ -20,6 +20,9 @@ import YearEndAwardsAdmin from '../../components/YearEndAwardsAdmin';
 import GemmaAdmin from '../../components/GemmaAdmin';
 import TaskBoard from '../../components/TaskBoard';
 import MyOpenTasks from '../../components/MyOpenTasks';
+import CoreQuizStaffNote from '../../components/CoreQuizStaffNote';
+import { fetchCoreQuizOverview, grantCoreQuizAttempt } from '../../lib/coreQuizData';
+import { staffQuizStatus } from '../../lib/coreQuiz';
 import PathwayStaffNote from '../../components/PathwayStaffNote';
 // Anonymized fixture data for Mock Admin only - same shape and aggregate
 // realism (amounts, dates, plan mix) as the real historical PayFast export,
@@ -248,6 +251,14 @@ export default function AdminDashboard({ activeTab, setActiveTab, providerToken,
       .catch(() => {});
     return () => { cancelled = true; };
   }, [isMockSession, dataRefreshKey]);
+
+  // Core Foundations quiz results (125_core_quiz.sql), keyed by lower-case email.
+  const [coreQuizByEmail, setCoreQuizByEmail] = useState({});
+  const reloadCoreQuiz = useCallback(() => (
+    isMockSession ? Promise.resolve() : fetchCoreQuizOverview().then(setCoreQuizByEmail).catch(() => {})
+  ), [isMockSession]);
+  useEffect(() => { reloadCoreQuiz(); }, [reloadCoreQuiz, dataRefreshKey]);
+  const coreQuizPassed = (email) => isMockSession || staffQuizStatus(coreQuizByEmail[(email || '').toLowerCase()]) === 'passed';
 
   const loadRoadmapForMember = (email) => {
     setRoadmapMemberEmail(email);
@@ -4250,7 +4261,13 @@ Pick new people to present next Sunday`;
                   <div key={member.email} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 6px 6px 12px', borderRadius: '999px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', fontSize: '0.82rem' }}>
                     <button type="button" onClick={() => loadRoadmapForMember(member.email)} style={{ font: 'inherit', fontWeight: 600, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--text-primary)' }}>{member.member}</button>
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>{doneCount}/{CORE_FOUNDATIONS_CATALOG.length}</span>
-                    <button type="button" className="btn btn-primary" style={{ fontSize: '0.72rem', padding: '4px 10px', borderRadius: '999px' }} disabled={savingFoundationsApproval} onClick={() => handleToggleFoundationsApproval(member.email, true)}>Approve</button>
+                    {(() => {
+                      const row = coreQuizByEmail[member.email.toLowerCase()];
+                      const best = Math.max(-1, ...(row?.attempts || []).map((a) => a.score ?? -1));
+                      const qs = staffQuizStatus(row);
+                      return <span style={{ fontSize: '0.75rem', color: qs === 'passed' ? 'var(--success)' : qs === 'locked' ? 'var(--danger)' : 'var(--text-muted)' }}>{qs === 'passed' ? `Quiz ${best}/30` : qs === 'locked' ? 'Quiz locked' : qs === 'failed' ? `Quiz ${best}/30, retrying` : qs === 'live' ? 'Taking quiz' : 'Quiz not taken'}</span>;
+                    })()}
+                    <button type="button" className="btn btn-primary" style={{ fontSize: '0.72rem', padding: '4px 10px', borderRadius: '999px' }} disabled={savingFoundationsApproval || !coreQuizPassed(member.email)} title={coreQuizPassed(member.email) ? undefined : 'They need to pass the Core Foundations quiz first'} onClick={() => handleToggleFoundationsApproval(member.email, true)}>Approve</button>
                   </div>
                 ))}
               </div>
@@ -4507,6 +4524,12 @@ Pick new people to present next Sunday`;
                               {g.phase === 'Core Foundations' && roadmapSelected?.email && (
                                 <PathwayStaffNote email={roadmapSelected.email} isMockSession={isMockSession} />
                               )}
+                              {g.phase === 'Core Foundations' && roadmapSelected?.email && coreQuizByEmail[roadmapSelected.email.toLowerCase()] && (
+                                <CoreQuizStaffNote
+                                  row={coreQuizByEmail[roadmapSelected.email.toLowerCase()]}
+                                  onGrant={async () => { await grantCoreQuizAttempt(roadmapSelected.email); await reloadCoreQuiz(); }}
+                                />
+                              )}
                               {g.phase === 'Specialization' && (
                                 <span
                                   className={`badge ${specializationUnlocked ? 'badge-success' : specializationEligible ? 'badge-warning' : 'badge-warning'}`}
@@ -4520,7 +4543,8 @@ Pick new people to present next Sunday`;
                                 <button
                                   className={`btn ${foundationsApproved ? 'btn-secondary' : 'btn-primary'}`}
                                   style={{ fontSize: '0.68rem', padding: '4px 10px' }}
-                                  disabled={savingFoundationsApproval}
+                                  disabled={savingFoundationsApproval || (!foundationsApproved && !coreQuizPassed(roadmapSelected.email))}
+                                  title={!foundationsApproved && !coreQuizPassed(roadmapSelected.email) ? 'They need to pass the Core Foundations quiz first' : undefined}
                                   onClick={() => handleToggleFoundationsApproval(roadmapSelected.email, !foundationsApproved)}
                                 >
                                   {foundationsApproved ? 'Revoke Approval' : 'Approve Foundations'}

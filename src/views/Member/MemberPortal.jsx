@@ -36,6 +36,7 @@ import GroupedMemberDirectory from '../../components/GroupedMemberDirectory';
 import SecurityPanel from '../../components/SecurityPanel';
 import SurveyBanner from '../../components/SurveyBanner';
 import { isPasskeySupported } from '../../lib/passkeyData';
+import CoreQuizCard from '../../components/CoreQuizCard';
 import SpecializationUnlockedModal from '../../components/SpecializationUnlockedModal';
 import CoreFoundationInfoModal from '../../components/CoreFoundationInfoModal';
 import RoadmapPathway from '../../components/RoadmapPathway';
@@ -1836,6 +1837,8 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
   const [cloudPlatform, setCloudPlatform] = useState('Azure');
   const [switchingCloud, setSwitchingCloud] = useState(false);
   const [roadmapFoundationsApproved, setRoadmapFoundationsApproved] = useState(isMockSession);
+  // Reported by CoreQuizCard (125_core_quiz.sql) so the locked-Specialization note can say what's next.
+  const [coreQuizPassed, setCoreQuizPassed] = useState(false);
   const [loadingRoadmap, setLoadingRoadmap] = useState(!isMockSession);
 
   // Roadmap phase unlocks - shared by the My Roadmap tab and the deadlines
@@ -5322,6 +5325,15 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
                         <RoadmapPathway mode="track" track={roadmapTrack} catalogItems={trackItems} {...pathwayItemProps} />
                       </div>
                     )}
+                    {g.phase === 'Core Foundations' && (
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <CoreQuizCard
+                          isMockSession={isMockSession}
+                          onBookMeeting={() => { setActiveTab('meetings'); logPortalEvent('core_quiz_book_clicked', {}).catch(() => {}); }}
+                          onPassedChange={setCoreQuizPassed}
+                        />
+                      </div>
+                    )}
                     {categoriesToList.map((c) => (g.phase === 'Core Foundations' && c.category === 'Certifications' && roadmapView === 'pathway') ? (
                       // The new pathway look replaces the old Certifications checklist.
                       // Everything else in Core Foundations (Networking etc.) keeps its list.
@@ -5697,7 +5709,9 @@ export default function MemberPortal({ activeTab, setActiveTab, user, isMockSess
                   <p style={{ color: 'var(--text-secondary)', fontWeight: 600, marginBottom: '4px' }}>Specialization is locked</p>
                   {specializationEligible ? (
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                      You've completed {SPECIALIZATION_UNLOCK_MIN} Core Foundations certs — waiting on your coach to review and approve before it unlocks.
+                      {coreQuizPassed
+                        ? <>You've completed {SPECIALIZATION_UNLOCK_MIN} Core Foundations certs and passed the quiz. Waiting on your coach to review and approve before it unlocks.</>
+                        : <>You've completed {SPECIALIZATION_UNLOCK_MIN} Core Foundations certs. Next, pass the Core Foundations quiz (in Core Foundations above), then your coach approves it.</>}
                     </p>
                   ) : (
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
