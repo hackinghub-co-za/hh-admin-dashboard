@@ -61,7 +61,7 @@ export default function CoreQuizCard({ isMockSession, onBookMeeting, onPassedCha
     setBusy(true); setError(null);
     try {
       if (isMockSession) {
-        setState((s) => ({ ...s, attemptsUsed: s.attemptsUsed + 1, live: { id: 0, no: s.attemptsUsed + 1, expiresAt: new Date(Date.now() + 45 * 60000).toISOString(), questions: MOCK_QUESTIONS, answers: {} } }));
+        setState((s) => ({ ...s, attemptsUsed: s.attemptsUsed + 1, live: { id: 0, no: s.attemptsUsed + 1, expiresAt: new Date(Date.now() + 45 * 60000).toISOString(), questions: MOCK_QUESTIONS, answers: {}, position: 0 } }));
       } else {
         setState(await startMyCoreQuiz());
       }
@@ -91,10 +91,10 @@ export default function CoreQuizCard({ isMockSession, onBookMeeting, onPassedCha
         <div style={{ flex: '1 1 260px' }}>
           <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>Core Foundations quiz</div>
           <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-            {status === 'ready' && state.attemptsUsed === 0 && `You've hit 4 Core Foundations. Before your coach approves Specialisation, take a ${state.total}-question quiz on all 7. You need ${state.passMark}/${state.total} (70%), you have ${state.minutes} minutes once you start, and you get ${state.attemptsAllowed} attempts. You'll see your score and how you did per topic, but not which answers were right.`}
+            {status === 'ready' && state.attemptsUsed === 0 && `You've hit 4 Core Foundations. Before your coach approves Specialisation, take a ${state.total}-question quiz on all 7. You need ${state.passMark}/${state.total} (70%), you have ${state.minutes} minutes once you start, and you get ${state.attemptsAllowed} attempts. Questions come one at a time and you can't go back, so take each one seriously. You'll see your score and how you did per topic, but not which answers were right.`}
             {status === 'ready' && state.attemptsUsed > 0 && `Best so far: ${best}/${state.total}. You need ${state.passMark}. You have ${left} attempt${left === 1 ? '' : 's'} left, ${state.minutes} minutes each.`}
             {status === 'waiting' && `You scored ${best}/${state.total}; you need ${state.passMark}. Your next attempt opens ${longDate(state.nextOpenAt)}. Use the time to revisit the Core Foundations you haven't finished.`}
-            {status === 'live' && `Attempt ${state.live.no} is running. ${timeLeft(state.live.expiresAt)} left. Your answers are saved as you go.`}
+            {status === 'live' && `Attempt ${state.live.no} is running. ${timeLeft(state.live.expiresAt)} left. You'll pick up where you left off.`}
             {status === 'passed' && `Passed with ${best}/${state.total}. ${state.approved ? 'Nice work.' : 'Book your 1-on-1 so your coach can approve your Foundations and unlock Specialisation.'}`}
             {status === 'locked' && `You've used all ${state.attemptsAllowed} attempts (best ${best}/${state.total}). That's okay. Book a 1-on-1 with your coach to go over what to brush up on, and they can open another attempt for you.`}
           </div>
@@ -119,7 +119,7 @@ export default function CoreQuizCard({ isMockSession, onBookMeeting, onPassedCha
           result={result}
           isMockSession={isMockSession}
           onFinished={finished}
-          onAnswered={(i, c) => setState((s) => (s.live ? { ...s, live: { ...s.live, answers: { ...s.live.answers, [i]: c } } } : s))}
+          onAdvanced={(i, c) => setState((s) => (s.live ? { ...s, live: { ...s.live, position: i + 1, answers: c == null ? s.live.answers : { ...s.live.answers, [i]: c } } } : s))}
           onBookMeeting={onBookMeeting}
           onClose={() => { setOpen(false); setResult(null); }}
         />
@@ -128,11 +128,14 @@ export default function CoreQuizCard({ isMockSession, onBookMeeting, onPassedCha
   );
 }
 
-function QuizScreen({ state, result, isMockSession, onFinished, onAnswered, onBookMeeting, onClose }) {
+function QuizScreen({ state, result, isMockSession, onFinished, onAdvanced, onBookMeeting, onClose }) {
   const live = state.live;
-  const [answers, setAnswers] = useState(() => ({ ...(live?.answers || {}) }));
-  const [cur, setCur] = useState(0);
-  const [confirming, setConfirming] = useState(false);
+  // Questions go one way: answering or skipping moves on, with no going back.
+  const [answered, setAnswered] = useState(() => Object.keys(live?.answers || {}).length);
+  const [cur, setCur] = useState(() => live?.position || 0);
+  const [choice, setChoice] = useState(null);
+  const [askSkip, setAskSkip] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [, tick] = useState(0);
@@ -210,80 +213,91 @@ function QuizScreen({ state, result, isMockSession, onFinished, onAnswered, onBo
   if (!live) return null;
   const qs = live.questions || [];
   const total = qs.length;
-  const q = qs[cur];
-  const answered = Object.keys(answers).length;
 
-  const pick = async (choice) => {
-    setAnswers((a) => ({ ...a, [cur]: choice }));
-    onAnswered(cur, choice);
-    setSaveError(null);
-    if (isMockSession) return;
+  // Saves the answer (or a skip, when c is null) and moves to the next question.
+  const advance = async (c) => {
+    setSaving(true); setSaveError(null);
     try {
-      const ok = await saveMyCoreQuizAnswer(live.id, cur, choice);
-      if (!ok) submit();
+      if (!isMockSession) {
+        const ok = await saveMyCoreQuizAnswer(live.id, cur, c);
+        if (!ok) { submit(); return; }
+      }
+      if (c != null) setAnswered((n) => n + 1);
+      onAdvanced(cur, c);
+      setCur((n) => n + 1);
+      setChoice(null);
+      setAskSkip(false);
     } catch (e) {
-      setSaveError(`That answer didn't save: ${friendlyMemberErrorMessage(e)} Pick it again to retry.`);
+      setSaveError(`That didn't save: ${friendlyMemberErrorMessage(e)} Try again.`);
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (confirming) {
-    const unanswered = total - answered;
+  const remaining = timeLeft(live.expiresAt);
+  const lowTime = new Date(live.expiresAt) - new Date() < 5 * 60000;
+  const header = (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '0.85rem', color: 'var(--text-muted)', paddingRight: '28px' }}>
+        <span>{cur < total ? `Question ${cur + 1} of ${total}` : `All ${total} questions done`}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: lowTime ? 'var(--warning)' : undefined, fontWeight: lowTime ? 700 : 400 }}><Clock size={14} /> {remaining} left</span>
+      </div>
+      <div style={{ height: '6px', background: 'var(--bg-tertiary)', borderRadius: '99px', overflow: 'hidden', margin: '10px 0 20px' }}>
+        <div style={{ width: `${(Math.min(cur, total) / total) * 100}%`, height: '100%', background: 'var(--accent-cyan)' }} />
+      </div>
+    </>
+  );
+
+  // Through every question: all that's left is to submit.
+  if (cur >= total) {
+    const skipped = total - answered;
     return shell(
       <div>
-        <h2 style={{ fontSize: '1.4rem', marginBottom: '10px' }}>Submit attempt {live.no}?</h2>
+        {header}
+        <h2 style={{ fontSize: '1.4rem', marginBottom: '10px' }}>Submit attempt {live.no}</h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', marginBottom: '20px' }}>
-          {unanswered > 0 ? <><strong style={{ color: 'var(--warning)' }}>{unanswered} unanswered.</strong> They'll count as wrong. </> : "You've answered every question. "}
-          Once you submit you can't change your answers, and you won't see which were right.
+          You answered {answered} of {total}{skipped > 0 ? <>, and <strong style={{ color: 'var(--warning)' }}>skipped {skipped}</strong>, which count as wrong</> : ''}. Submit to see your score and how you did per topic.
         </p>
         {saveError && <p style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{saveError}</p>}
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-secondary" onClick={() => setConfirming(false)} disabled={submitting}>Keep working</button>
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>{submitting ? 'Submitting...' : 'Submit'}</button>
-        </div>
+        <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>{submitting ? 'Submitting...' : 'Submit'}</button>
       </div>
     );
   }
 
-  const remaining = timeLeft(live.expiresAt);
-  const lowTime = new Date(live.expiresAt) - new Date() < 5 * 60000;
+  const q = qs[cur];
+  const last = cur === total - 1;
   return shell(
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '0.85rem', color: 'var(--text-muted)', paddingRight: '28px' }}>
-        <span>Question {cur + 1} of {total}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: lowTime ? 'var(--warning)' : undefined, fontWeight: lowTime ? 700 : 400 }}><Clock size={14} /> {remaining} left</span>
-      </div>
-      <div style={{ height: '6px', background: 'var(--bg-tertiary)', borderRadius: '99px', overflow: 'hidden', margin: '10px 0 20px' }}>
-        <div style={{ width: `${(answered / total) * 100}%`, height: '100%', background: 'var(--accent-cyan)' }} />
-      </div>
+      {header}
       <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-cyan)' }}>{q.topic}</div>
       <div style={{ fontSize: '1.12rem', fontWeight: 700, margin: '6px 0 16px', lineHeight: 1.4 }}>{q.question}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {q.options.map((o, k) => {
-          const on = answers[cur] === k;
+          const on = choice === k;
           return (
             <label key={k} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', padding: '12px 14px', borderRadius: 'var(--border-radius-sm)', cursor: 'pointer', background: 'var(--bg-secondary)', border: `1px solid ${on ? 'var(--accent-cyan)' : 'var(--border-color)'}` }}>
-              <input type="radio" name={`core-quiz-q${cur}`} checked={on} onChange={() => pick(k)} style={{ marginTop: '3px', accentColor: 'var(--accent-cyan)', width: '17px', height: '17px', flexShrink: 0 }} />
+              <input type="radio" name={`core-quiz-q${cur}`} checked={on} disabled={saving} onChange={() => { setChoice(k); setAskSkip(false); }} style={{ marginTop: '3px', accentColor: 'var(--accent-cyan)', width: '17px', height: '17px', flexShrink: 0 }} />
               <span style={{ fontSize: '0.95rem' }}>{o}</span>
             </label>
           );
         })}
       </div>
       {saveError && <p style={{ color: 'var(--danger)', fontSize: '0.82rem', marginTop: '10px' }}>{saveError}</p>}
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', marginTop: '18px' }}>
-        <button type="button" className="btn btn-secondary" disabled={cur === 0} onClick={() => setCur((c) => c - 1)}>Back</button>
-        {cur < total - 1
-          ? <button type="button" className="btn btn-primary" onClick={() => setCur((c) => c + 1)}>Next</button>
-          : <button type="button" className="btn btn-primary" onClick={() => setConfirming(true)}>Review and submit</button>}
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '18px' }}>
-        {qs.map((_, k) => (
-          <button key={k} type="button" aria-label={`Question ${k + 1}`} onClick={() => setCur(k)}
-            style={{ width: '30px', height: '30px', borderRadius: '7px', fontSize: '0.75rem', cursor: 'pointer', padding: 0, color: 'var(--text-primary)', background: answers[k] != null ? 'rgba(var(--success-rgb), 0.25)' : 'var(--bg-secondary)', border: `1px solid ${k === cur ? 'var(--accent-cyan)' : 'var(--border-color)'}` }}>
-            {k + 1}
-          </button>
-        ))}
-      </div>
-      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '12px' }}>{answered} of {total} answered. Closing this keeps your answers, but the clock keeps running.</p>
+      {askSkip ? (
+        <div style={{ marginTop: '18px', padding: '12px 14px', borderRadius: 'var(--border-radius-sm)', background: 'rgba(var(--warning-rgb), 0.08)', border: '1px solid rgba(var(--warning-rgb), 0.3)' }}>
+          <div style={{ fontSize: '0.9rem', marginBottom: '10px' }}>Skip this question? It counts as wrong, and you can't come back to it.</div>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => setAskSkip(false)}>Answer it</button>
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={() => advance(null)}>{saving ? 'Saving...' : 'Skip'}</button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginTop: '18px', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => setAskSkip(true)}>Skip</button>
+          <button type="button" className="btn btn-primary" disabled={saving || choice == null} onClick={() => advance(choice)}>{saving ? 'Saving...' : last ? 'Finish' : 'Next'}</button>
+        </div>
+      )}
+      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '14px' }}>You can't go back once you move on. Closing this keeps your place, but the clock keeps running.</p>
     </div>
   );
 }

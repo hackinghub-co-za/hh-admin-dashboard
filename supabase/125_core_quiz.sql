@@ -5,7 +5,8 @@
 -- approved for Specialization), they take a 30-question quiz covering all 7
 -- items. 70% (21/30) passes. Two attempts, a day apart, 45 minutes each.
 -- Members see their score and a percentage per topic, never which answers
--- were right or wrong.
+-- were right or wrong. Questions go one way: once a question is answered or
+-- skipped, they can't go back to it.
 -- After two fails the quiz locks until staff grant another attempt
 -- (usually after a 1-on-1). Staff can't approve Foundations until the
 -- member has passed; members approved before the quiz keep their access.
@@ -42,12 +43,15 @@ CREATE TABLE IF NOT EXISTS public.core_quiz_attempts (
   option_orders JSONB NOT NULL,
   -- Question position (0-29) -> shown option position (0-3) the member picked.
   answers JSONB NOT NULL DEFAULT '{}'::jsonb,
+  -- The question they're on (0-29); 30 means they've been through them all.
+  position INTEGER NOT NULL DEFAULT 0,
   score INTEGER,
   passed BOOLEAN,
   -- Topic -> [right, asked]. Shown to the member as a per-topic breakdown.
   topic_scores JSONB,
   UNIQUE (member_email, attempt_no)
 );
+ALTER TABLE public.core_quiz_attempts ADD COLUMN IF NOT EXISTS position INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_core_quiz_attempts_email ON public.core_quiz_attempts(member_email);
 ALTER TABLE public.core_quiz_attempts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "staff read quiz attempts" ON public.core_quiz_attempts;
@@ -163,7 +167,7 @@ BEGIN
     'attempts', COALESCE((SELECT jsonb_agg(jsonb_build_object('no', attempt_no, 'score', score, 'passed', passed, 'submittedAt', submitted_at, 'topics', topic_scores) ORDER BY attempt_no)
                           FROM public.core_quiz_attempts WHERE member_email = v_email AND submitted_at IS NOT NULL), '[]'::jsonb),
     'live', CASE WHEN v_live.id IS NOT NULL THEN jsonb_build_object(
-      'id', v_live.id, 'no', v_live.attempt_no, 'expiresAt', v_live.expires_at,
+      'id', v_live.id, 'no', v_live.attempt_no, 'expiresAt', v_live.expires_at, 'position', v_live.position,
       'questions', v_questions, 'answers', v_live.answers) END
   );
 END;
@@ -216,17 +220,23 @@ $$;
 GRANT EXECUTE ON FUNCTION public.start_my_core_quiz() TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.start_my_core_quiz() FROM PUBLIC, anon;
 
--- Saves one answer while the attempt is still running.
+-- Answers (or, with a NULL choice, skips) the question the member is on and
+-- moves them to the next one. Only the current question can be answered, so
+-- there's no going back. False once the attempt has ended or if p_index
+-- isn't the current question.
 CREATE OR REPLACE FUNCTION public.save_my_core_quiz_answer(p_attempt BIGINT, p_index INTEGER, p_choice INTEGER)
 RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 BEGIN
-  IF p_index NOT BETWEEN 0 AND 29 OR p_choice NOT BETWEEN 0 AND 3 THEN RAISE EXCEPTION 'Invalid answer.'; END IF;
+  IF p_index IS NULL OR p_index NOT BETWEEN 0 AND 29 OR (p_choice IS NOT NULL AND p_choice NOT BETWEEN 0 AND 3) THEN
+    RAISE EXCEPTION 'Invalid answer.';
+  END IF;
   UPDATE public.core_quiz_attempts
-  SET answers = answers || jsonb_build_object(p_index::text, p_choice)
+  SET answers = CASE WHEN p_choice IS NULL THEN answers ELSE answers || jsonb_build_object(p_index::text, p_choice) END,
+      position = p_index + 1
   WHERE id = p_attempt AND member_email = lower(auth.jwt() ->> 'email')
-    AND submitted_at IS NULL AND expires_at > now();
+    AND submitted_at IS NULL AND expires_at > now() AND position = p_index;
   RETURN FOUND;
 END;
 $$;
